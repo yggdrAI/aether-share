@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Aether Share
+GenericName=File transfer
+Comment=Send files straight to nearby devices
+Exec=aether-share-desktop %F
+Icon=aether-share
+Categories=Network;FileTransfer;
+Keywords=send;receive;share;transfer;nearby;
+StartupWMClass=aether-share-desktop
+Terminal=false

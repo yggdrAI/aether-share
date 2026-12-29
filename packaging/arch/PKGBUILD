@@ -1,0 +1,21 @@
+# Builds from the checked out repository: cd packaging/arch && makepkg -si
+pkgname=aether-share
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Send files straight to nearby devices: encrypted, verified, resumable'
+arch=(x86_64 aarch64)
+license=('MIT OR Apache-2.0')
+depends=(webkit2gtk-4.1 gtk3 libayatana-appindicator)
+makedepends=(cargo)
+options=(!lto !debug)
+_root=$(realpath "$startdir/../..")
+build() { cd "$_root"; cargo build --release --locked --workspace; }
+check() { cd "$_root"; cargo test --locked; }
+package() {
+  cd "$_root"
+  install -Dm755 -t "$pkgdir/usr/bin" target/release/aether-share target/release/aether-share-desktop
+  install -Dm644 -t "$pkgdir/usr/share/applications" packaging/linux/aether-share.desktop
+  install -Dm644 -t "$pkgdir/usr/share/kio/servicemenus" packaging/linux/aether-share-dolphin.desktop
+  install -Dm644 apps/desktop/icons/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/aether-share.svg"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE-MIT LICENSE-APACHE THIRD-PARTY.md
+}

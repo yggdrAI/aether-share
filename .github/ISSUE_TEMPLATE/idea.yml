@@ -1,0 +1,7 @@
+name: Idea
+description: Something that is missing
+labels: [idea]
+body:
+  - type: textarea
+    attributes: { label: What are you trying to do, and what stands in the way? }
+    validations: { required: true }

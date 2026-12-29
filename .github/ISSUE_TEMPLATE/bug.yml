@@ -1,0 +1,14 @@
+name: Something does not work
+description: A transfer fails, a device is not found, the app misbehaves
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened, and what did you expect? }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Version and system of both devices, placeholder: "0.1.0 on Fedora 43, 0.1.0 on Windows 11" }
+    validations: { required: true }
+  - type: input
+    attributes: { label: How are they connected?, placeholder: "Same Wi-Fi; cable; different networks" }
+  - type: textarea
+    attributes: { label: Log, description: "Start with AETHER_SHARE_LOG=info. It contains device names, file names and addresses: remove what you do not want to publish.", render: text }

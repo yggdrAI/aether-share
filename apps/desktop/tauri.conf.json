@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Aether Share",
+  "mainBinaryName": "aether-share-desktop",
+  "identifier": "io.github.yggdrai.aethershare",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "main", "title": "Aether Share", "width": 980, "height": 680, "minWidth": 420, "minHeight": 480, "visible": false, "dragDropEnabled": true }],
+    "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "appimage", "nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "category": "Utility",
+    "shortDescription": "Send files straight to nearby devices",
+    "license": "MIT OR Apache-2.0",
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

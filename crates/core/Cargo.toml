@@ -1,0 +1,29 @@
+[package]
+name = "aether-share-core"
+description = "Discovery, pairing and verified, resumable file transfer between devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+blake3 = "1.8"
+data-encoding = "2"
+fs4 = "0.13"
+if-addrs = "0.15"
+iroh = "1.7"
+mdns-sd = "0.23"
+noq-proto = "1.7" # part of iroh: its choice of congestion control
+postcard = { version = "1", features = ["use-std"] }
+rand = "0.9"
+serde.workspace = true
+serde_json.workspace = true
+socket2 = "0.6"
+tokio.workspace = true
+tokio-util = "0.7"
+tracing.workspace = true
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

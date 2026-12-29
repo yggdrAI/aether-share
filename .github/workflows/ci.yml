@@ -1,0 +1,55 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: always }
+jobs:
+  test:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+  network:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Allow network namespaces without root
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: sudo modprobe sch_netem; sudo modprobe nf_tables; scripts/lab.sh
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' > /dev/null
+      # Signed with a key that is thrown away: good for trying out, not for updates
+      - run: scripts/android.sh
+        env: { JAVA_HOME: '' }
+      - uses: actions/upload-artifact@v4
+        with: { name: aether-share-android, path: dist/aether-share-android.apk }
+  desktop:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-22.04, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npx --yes @tauri-apps/cli@2 build
+        working-directory: apps/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aether-share-${{ runner.os }}
+          path: |
+            target/release/bundle/*/*.deb
+            target/release/bundle/*/*.rpm
+            target/release/bundle/*/*.AppImage
+            target/release/bundle/*/*.exe

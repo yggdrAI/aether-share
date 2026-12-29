@@ -1,0 +1,23 @@
+[package]
+name = "aether-share-android"
+description = "The engine for the Android app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "aethershare"
+crate-type = ["cdylib"]
+
+[dependencies]
+aether-share-core.workspace = true
+anyhow.workspace = true
+data-encoding = "2"
+iroh = "1.7"
+jni = "0.21"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rqrr = { version = "0.10", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

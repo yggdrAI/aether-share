@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Aether Share</string>
+    <string name="ready">Ready to receive</string>
+    <string name="moving">%1$d%%, %2$.1f MB/s</string>
+    <string name="channel_here">Running</string>
+    <string name="channel_ask">Questions from other devices</string>
+    <string name="channel_end">Ended transfers</string>
+    <string name="accept">Accept</string>
+    <string name="decline">Decline</string>
+    <string name="quit">Quit</string>
+    <string name="cannot">This file cannot be read</string>
+    <string name="too_many">More than %1$d files: pack them into an archive first</string>
+    <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/back</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="back">#0e1116</color>
+</resources>

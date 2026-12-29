@@ -1,0 +1,31 @@
+name: Release
+# A tag such as v0.1.0 makes a draft; a person adds the Android app, which only they can sign, looks at it and publishes it
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: write }
+jobs:
+  build:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-22.04, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: cargo test --locked
+      - run: cargo build --release --locked -p aether-share-cli
+      - run: npx --yes @tauri-apps/cli@2 build
+        working-directory: apps/desktop
+      - name: Install and use it on this Windows
+        if: runner.os == 'Windows'
+        run: node scripts/try-windows.mjs target/release/bundle/nsis/*-setup.exe target/release/aether-share.exe
+      - if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with: { name: windows-screen, path: windows.png, if-no-files-found: warn }
+      - name: Collect
+        run: |
+          mkdir out; find target/release/bundle -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' \) -exec cp {} out/ \;
+          for f in aether-share aether-share.exe; do [ -f target/release/$f ] && cp target/release/$f "out/${f/aether-share/aether-share-cli-$RUNNER_OS}"; done
+          cd out; sha256sum -- * > "SHA256SUMS-$RUNNER_OS"
+      - run: gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --draft --generate-notes || true; gh release upload "$GITHUB_REF_NAME" out/* --clobber
+        env: { GH_TOKEN: '${{ github.token }}' }
