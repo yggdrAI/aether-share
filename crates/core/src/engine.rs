@@ -338,9 +338,11 @@ impl Engine {
                 }
             }
             last.retain(|id, _| all.iter().any(|t| t.id == *id && !t.state().over()));
-            let gone: Vec<EndpointId> = lock(&self.inner.near).iter().filter(|(_, n)| n.via.get(&Via::Broadcast).is_some_and(|v| v.0.elapsed() > BEACON_LOST)).map(|(id, _)| *id).collect();
-            for id in gone {
-                self.found(Found::Gone { id, via: Via::Broadcast });
+            for via in [Via::Broadcast, Via::Link] {
+                let gone: Vec<EndpointId> = lock(&self.inner.near).iter().filter(|(_, n)| n.via.get(&via).is_some_and(|v| v.0.elapsed() > BEACON_LOST)).map(|(id, _)| *id).collect();
+                for id in gone {
+                    self.found(Found::Gone { id, via });
+                }
             }
         }
     }

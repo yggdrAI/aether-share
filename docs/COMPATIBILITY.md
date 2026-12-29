@@ -19,18 +19,21 @@ Wine 12.0-rc2 cannot be used for testing: it loses most outgoing packets ("Faile
 | Way | State |
 |---|---|
 | Same network, IPv4 | Tested: virtual networks, and two programs on one computer. Not yet between two physical devices |
-| Same network, IPv6 | Written |
-| Direct IP address | Written |
-| Cable, USB tethering, a hotspot set up by hand | Written: to the app these are ordinary networks |
+| Same network, IPv6 only | Tested on virtual networks, also without mDNS |
+| Address entered by hand, IPv4 and IPv6 | Tested on virtual networks. `fe80::` addresses: No |
+| Network cable between two computers, with addresses they gave themselves (169.254) | Tested on virtual networks |
+| USB tethering, a phone's hotspot, Bluetooth tethering | Tested on virtual networks with their names, speed and delay. Not yet with real devices |
+| VPN without broadcast, small packets | Tested on virtual networks, by address |
+| A network that comes up while the app runs | Tested on virtual networks |
 | Internet, found by identity alone, then direct | Tested between a computer and the Android emulator on it; off unless switched on |
 | Internet, only through a relay, because UDP is blocked | Tested, slow: the free public relay passed on some 30 to 50 kB/s. A relay of your own can be entered in the settings |
-| Bluetooth, Wi-Fi Direct, switching a hotspot on from the app | No |
+| Bluetooth without tethering, making a Wi-Fi Direct group, switching a hotspot on from the app | No |
 
 ## Finding devices
 | Way | State |
 |---|---|
 | mDNS | Tested |
-| UDP broadcast, for networks that block mDNS | Tested |
+| UDP broadcast, and IPv6 multicast, for networks that block mDNS | Tested |
 | Invitation code | Tested |
 | QR code | Shown by the apps. Scanning with the phone's camera: Written |
 

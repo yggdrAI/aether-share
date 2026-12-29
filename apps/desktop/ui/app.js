@@ -19,7 +19,7 @@ const size = b => { let u = 0; while (b >= 1000 && u < 4) { b /= 1000; u++; } re
 const left = s => s === null ? "" : s < 60 ? `${Math.ceil(s)} s left` : s < 3600 ? `${Math.ceil(s / 60)} min left` : `${(s / 3600).toFixed(1)} h left`;
 const kind = p => ["android", "ios"].includes(p) ? "phone" : "laptop";
 const system = p => ({ linux: "Linux", windows: "Windows", android: "Android", macos: "macOS", ios: "iOS" })[p] ?? p;
-const way = r => ({ local: "Local, " + ({ wifi: "Wi-Fi", ethernet: "Ethernet", usb: "USB", hotspot: "hotspot", loopback: "this computer" }[r.medium] ?? "same network"), internet: "Direct over the internet", relay: "Through a relay, encrypted" })[r.scope] ?? "";
+const way = r => ({ local: "Local, " + ({ wifi: "Wi-Fi", ethernet: "Ethernet", usb: "USB cable", bluetooth: "Bluetooth", wifi_direct: "Wi-Fi Direct", vpn: "VPN", hotspot: "hotspot", loopback: "this computer" }[r.medium] ?? "same network"), internet: "Direct over the internet", relay: "Through a relay, encrypted" })[r.scope] ?? "";
 const STATE = { queued: "Waits its turn", connecting: "Connecting", waiting: "Waits for an answer", running: "", paused: "Paused", reconnecting: "Connection lost, trying again", done: "Verified", declined: "Declined", cancelled: "Cancelled", failed: "Failed" };
 const over = t => ["done", "declined", "cancelled", "failed"].includes(t.state);
 
@@ -254,7 +254,7 @@ const PAGES = {
         h("button", { "aria-label": `Forget ${p.name}`, onclick: () => confirmBox(`Forget ${p.name}?`, "Running transfers with it end, and it has to pair again.", "Forget", () => call("forget", { device: p.id })) }, "Forget…"))))) : none("shield", "No paired devices", "Show a code here and scan it with the other device. Only paired devices can send without asking."),
       h("h2", null, "Nearby, not paired"), near.length ? h("div.card.list", null, near.map(d => h("div.row", null, tile(kind(d.platform), "other"), h("div.fill", null, h("b.cut", null, d.name), h("span.soft.small", null, system(d.platform))), h("button", { "aria-label": `Pair with ${d.name}`, onclick: () => call("pair", { device: d.id }) }, "Pair"), h("button.bare", { "aria-label": `Block ${d.name}`, onclick: () => change(d, { blocked: true }) }, "Block")))) : h("p.soft", null, "Nobody else."),
       out.length ? [h("h2", null, "Blocked"), h("div.card.list", null, out.map(p => h("div.row", null, h("b.fill.cut", null, p.name), h("button", { "aria-label": `Unblock ${p.name}`, onclick: () => change(p, { blocked: false }) }, "Unblock"))))] : null,
-      h("h2", null, "Find by address"), h("div.acts", null, at, h("button", { onclick: ask }, "Find"))];
+      h("h2", null, "Find by address"), h("div.acts", null, at, h("button", { onclick: ask }, "Find")), h("h2", null, "Not in the same Wi-Fi?"), h("div.card", null, h("div.row", { style: "padding:0" }, h("div.fill", null, h("b", null, "Hotspot, cable, Bluetooth and more"), h("p.soft.small", null, "What to switch on for each")), h("button", { onclick: waysBox }, "Show how…")))];
   }],
   settings: ["Settings", "gear", () => {
     const c = S.config, line = (t, note, ...x) => h("div.row", null, h("div.fill", null, h("b", null, t), note ? h("p.soft.small.text", null, note) : null), ...x);
@@ -290,6 +290,16 @@ function move(t) {
       t.state === "running" ? act("pause", "Pause", () => call("pause", { transfer: t.id, on: true })) : t.state === "paused" ? act("play", "Go on", () => call("pause", { transfer: t.id, on: false })) : null,
       run ? act("x", "Cancel", () => call("cancel", { transfer: t.id })) : t.incoming && t.state === "done" && t.place ? [h("button", { onclick: () => { find = { text: "", what: "", from: "", days: "0", rule: "" }; to("files")(); } }, "See files"), act("folder", "Open its folder", () => call("open_folder", { path: t.place }))] : null));
 }
+
+// ---- ways to connect
+const WAYS = [["laptop", "Same Wi-Fi or router", "Nothing to do. Devices with Aether Share open find each other. Guest networks often keep devices apart; use another way there."],
+  ["phone", "The phone's hotspot", "Switch the hotspot on in the phone's settings, and join it with the other device. No internet is needed."],
+  ["file", "USB cable to a phone", "Connect the cable, then switch on USB tethering in the phone's settings, under Hotspot and tethering."],
+  ["moves", "Network cable between two computers", "Connect both. If they do not appear within a minute, set IPv4 to “link-local” in the network settings of both."],
+  ["shield", "Bluetooth", "Slow, for small files. Pair the devices in the system's settings, switch on Bluetooth tethering on the phone, then connect to the phone's network from the computer."],
+  ["search", "By address or VPN", "Enter the other device's address below. It is shown there under About, This installation."],
+  ["send", "Somewhere else in the world", "Switch on devices outside this network in the settings of both, then pair with a code once."]];
+const waysBox = () => { const b = box(h("h1", null, "Ways to connect"), h("p.soft", null, "Aether Share uses any network both devices are in. A transfer shows which way it takes."), h("div.card.list", null, WAYS.map(([i, t, n]) => h("div.row", null, tile(i), h("div.fill", null, h("b", null, t), h("p.soft.small", null, n))))), bottom(h("button.main", { onclick: close }, "Close"))); b.classList.add("broad"); open(b); };
 
 // ---- boxes
 let from = null;

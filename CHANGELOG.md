@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0, 2026-12-30
+- **More ways to connect**: networks with IPv6 only, also where they block the usual search, and IPv6 addresses entered by hand
+- A cable, a hotspot or tethering that comes up while the app runs is noticed within seconds instead of up to a minute
+- Transfers say if they go over Bluetooth, a USB cable, Wi-Fi Direct or a VPN
+- **Devices, Show how** explains what to switch on for a hotspot, a cable, Bluetooth and the rest
+
 ## 0.4.0, 2026-12-30
 - **A calmer look**: matte surfaces and one colour instead of shine, glow and rainbow borders, dark and light
 - **Updates on the phone** are at the top of the settings, with *Check now*

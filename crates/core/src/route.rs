@@ -20,7 +20,7 @@ pub enum Scope {
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct Route {
     pub scope: Scope,
-    /// "wifi", "ethernet", "usb", "hotspot", "loopback" or "network" if it cannot be told
+    /// "wifi", "wifi_direct", "ethernet", "usb", "bluetooth", "hotspot", "vpn", "loopback" or "network" if it cannot be told
     pub medium: String,
     pub address: String,
     pub rtt_ms: f64,
@@ -68,6 +68,12 @@ fn medium(name: &str, loopback: bool) -> String {
         "loopback"
     } else if is(&["ap", "swlan", "wlan1"]) && cfg!(target_os = "android") {
         "hotspot"
+    } else if is(&["bnep", "bt-pan", "bt_pan", "bluetooth"]) {
+        "bluetooth"
+    } else if is(&["p2p"]) {
+        "wifi_direct"
+    } else if is(&["tun", "wg", "tailscale", "ppp", "zt"]) {
+        "vpn"
     } else if is(&["usb", "rndis", "ncm", "enx"]) {
         "usb"
     } else if is(&["wl", "wi-fi", "wifi"]) || std::path::Path::new(&format!("/sys/class/net/{name}/wireless")).exists() {

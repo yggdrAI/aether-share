@@ -4,7 +4,7 @@
 #   scripts/lab.sh bench    measures instead
 set -u
 BIN=${BIN:-$(dirname "$(realpath "$0")")/../target/release/aether-share}
-ALL="discovery broadcast lossy unplug reroute kill trust"
+ALL="discovery broadcast lossy unplug reroute kill trust ipv6 address cable quiet6 usb bluetooth hotspot late vpn"
 if [ "${LAB_INSIDE:-}" != 1 ]; then
     [ -x "$BIN" ] || { echo "Build first: cargo build --release"; exit 2; }
     BIN=$(realpath "$BIN"); export BIN; out=$(mktemp -d); bad=0; pids=()
@@ -61,6 +61,32 @@ trust) # without --accept-all and without a person nothing gets in; after pairin
     [ -z "$(ls -A "$W/b/in")" ] || die "something arrived"; pkill -f -- "--data $W/b"; sleep 1
     at b pair > "$W/pair.log" & sleep 1; code=$(grep -o 'AETHERSHARE:[A-Z2-7]*' "$W/pair.log"); at a pair "$code" || die pair; at c pair "$code" && die "the code worked twice"; sleep 1
     at b trust a --auto-accept true || die trust; at b receive > "$W/b.log" 2>&1 & sleep 1; at a send b "$W/f" || die send; same f ;;
+ipv6) # a network without IPv4
+    for n in a b; do ip -n $n addr flush dev eth0; ip -n $n link set eth0 down; ip -n $n link set eth0 up; ip -n $n addr add fd77::$n/64 dev eth0 nodad; done; sleep 2
+    rx; at a devices | tee "$W/found"; grep -q '^b ' "$W/found" || die "not found"
+    file f 3000000; at a send b "$W/f" || die send; same f ;;
+address) # typed in by hand, IPv4 and IPv6, while nothing finds anything by itself
+    for n in a b; do ip -n $n addr add fd77::$n/64 dev eth0 nodad; ip netns exec $n nft 'add table inet t; add chain inet t o { type filter hook output priority 0; }; add rule inet t o udp dport 5353 drop; add rule inet t o ip daddr 10.77.0.255 drop; add rule inet t o ip6 daddr ff00::/8 udp dport 45711 drop' || die nft; done
+    rx; file f 100000; file g 100000; at a send 10.77.0.98 "$W/f" || die "send, IPv4"; same f; rm -rf "$W/a/devices.json"; at a send fd77::b "$W/g" || die "send, IPv6"; same g ;;
+cable) # one cable between two computers and no router: addresses they gave themselves
+    for n in a b; do ip -n $n addr flush dev eth0 scope global; ip -n $n addr add 169.254.7.$(printf %d "'$n")/16 brd + dev eth0; done
+    rx; at a devices | tee "$W/found"; grep -q '^b ' "$W/found" || die "not found"; file f 3000000; at a send b "$W/f" || die send; same f ;;
+quiet6) # no IPv4, and mDNS is dropped
+    for n in a b; do ip -n $n addr flush dev eth0; ip -n $n link set eth0 down; ip -n $n link set eth0 up; ip -n $n addr add fd77::$n/64 dev eth0 nodad; ip netns exec $n nft 'add table inet t; add chain inet t o { type filter hook output priority 0; }; add rule inet t o udp dport 5353 drop' || die nft; done; sleep 2
+    rx; at a devices | tee "$W/found"; grep -q '^b ' "$W/found" || die "not found"; file f 3000000; at a send b "$W/f" || die send; same f ;;
+usb|bluetooth|hotspot) # what the system makes of a phone's tethering: a small network of its own, next to the usual one
+    case $1 in usb) i=usb0 r=400mbit d=1ms ;; bluetooth) i=bnep0 r=2mbit d=25ms ;; hotspot) i=wlan0 r=100mbit d=4ms ;; esac
+    for n in a b; do ip link add x$n type veth peer name $i netns $n; ip link set x$n up; ip -n $n link set $i up; ip -n $n addr add 192.168.44.$(printf %d "'$n")/24 brd + dev $i; ip -n $n link set eth0 down; tc -n $n qdisc add dev $i root netem rate $r delay $d; done
+    ip link add br1 type bridge mcast_snooping 0; ip link set br1 up; ip link set xa master br1; ip link set xb master br1
+    rx; at a devices | tee "$W/found"; grep -q '^b ' "$W/found" || die "not found"; file f 1000000; at a send b "$W/f" || die send; same f; at a check b | tee "$W/check"; [ $1 = hotspot ] || grep -qi "$1" "$W/check" || die "it does not say $1" ;;
+late) # both run already when the cable goes in
+    ip link set vb down; ip -n b link set eth0 down; ip -n b addr flush dev eth0; rx; at c receive > "$W/c.log" 2>&1 & sleep 3
+    ip link set vb up; ip -n b link set eth0 up; ip -n b addr add 10.77.0.98/24 brd + dev eth0; ip -n b route add default dev eth0; sleep 1
+    at a devices | tee "$W/found"; grep -q '^b ' "$W/found" || die "not found"; file f 1000000; at a send b "$W/f" || die send; same f ;;
+vpn) # as Tailscale or WireGuard: neither broadcast nor multicast, small packets
+    for n in a b; do ip link add t$n type veth peer name tun0 netns $n; ip link set t$n up; ip -n $n link set tun0 up mtu 1280 multicast off; ip -n $n addr add 100.90.0.$(printf %d "'$n")/32 dev tun0; ip -n $n route add 100.90.0.0/24 dev tun0; ip -n $n link set eth0 down; done
+    ip link add br1 type bridge mcast_snooping 0; ip link set br1 up; ip link set ta master br1; ip link set tb master br1
+    rx; file f 3000000; at a send 100.90.0.98 "$W/f" || die send; same f ;;
 bench) # LAB_DIR should be on a real disk
     cpu() { awk '{print $14+$15}' "/proc/$1/stat"; }
     try() { # name, path
