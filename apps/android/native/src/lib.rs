@@ -138,7 +138,7 @@ struct Args {
     config: Option<Config>,
     change: Change,
     item: String,
-    folder: PathBuf,
+    folder: Option<PathBuf>,
     delete: bool,
     ids: Vec<String>,
     rules: Vec<Rule>,
@@ -225,7 +225,7 @@ async fn call(cmd: &str, a: Args) -> Result<Value> {
             let (moved, problems) = e.sort(&a.ids);
             return Ok(json!({ "moved": moved, "problems": problems }));
         }
-        "move_item" => return Ok(json!(e.move_item(&a.item, &a.folder)?)),
+        "move_item" => return Ok(json!(e.move_item(&a.item, &a.folder.context("a folder is needed")?)?)),
         "put_back" => return Ok(json!(e.put_back(&a.item)?)),
         "remove_item" => e.remove_item(&a.item, a.delete)?,
         "clear_items" => e.clear_items(),
@@ -331,4 +331,19 @@ pub extern "system" fn Java_io_github_aether_1share_Native_add(mut env: JNIEnv, 
 pub extern "system" fn Java_io_github_aether_1share_Native_next(env: JNIEnv, _: JClass) -> jstring {
     let r = catch_unwind(|| lock(&EVENTS).as_ref().and_then(|r| r.recv().ok())).ok().flatten();
     r.and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), JString::into_raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The page is the same as on the desktop, and says null for what it leaves out
+    #[test]
+    fn understands_the_page() {
+        for ok in [true, false] {
+            let a: Args = serde_json::from_value(json!({ "transfer": "x", "accept": ok, "folder": null })).unwrap();
+            assert!(a.accept == ok && a.folder.is_none());
+        }
+        let a: Args = serde_json::from_value(json!({ "item": "x", "folder": "Trips/Italy" })).unwrap();
+        assert_eq!(a.folder, Some("Trips/Italy".into()));
+    }
 }

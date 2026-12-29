@@ -30,6 +30,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' > /dev/null
+      - run: cargo test --locked -p aether-share-android
       # Signed with a key that is thrown away: good for trying out, not for updates
       - run: scripts/android.sh
         env: { JAVA_HOME: '' }

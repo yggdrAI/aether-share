@@ -13,7 +13,7 @@ The first public version.
 - Fixed: pairing with a code could get lost if the other program ended at the same moment
 
 ## 0.2.0, never published
-- As 0.2.1, but an old entry in the list of files could point to a newer file that got its name
+- As 0.2.1, but an old entry in the list of files could point to a newer file that got its name, and phones could only accept files from the notification
 
 ## 0.1.0, never published
 - Engine: discovery, pairing, verified and resumable transfers, trust, history, optional internet connections
