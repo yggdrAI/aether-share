@@ -59,7 +59,7 @@ fn start(dir: PathBuf, name: String, downloads: PathBuf) -> Result<()> {
     }
     let config = if dir.join("config.json").exists() { None } else { Some(Config { name, downloads, ..Config::default() }) };
     let engine = runtime()?.block_on(Engine::start(&dir, config.clone()))?;
-    engine.set_source(update::Source { package: Some("android.apk".into()), ..Default::default() });
+    engine.set_source(update::Source { package: Some("android.apk".into()), watch: true, metered: true, ..Default::default() });
     if let Some(c) = config {
         runtime()?.block_on(engine.set_config(c))?;
     }
@@ -81,6 +81,7 @@ fn stop() -> Result<()> {
 async fn listen(e: Engine, tx: Sender<String>) {
     use tokio::sync::broadcast::error::RecvError;
     let mut ev = e.subscribe();
+    let mut told = String::new();
     loop {
         let x = match ev.recv().await {
             Ok(x) => x,
@@ -109,6 +110,16 @@ async fn listen(e: Engine, tx: Sender<String>) {
                 json!({ "kind": "end", "id": v.id, "title": v.title, "body": if v.incoming { "Received and verified" } else { "Sent and verified" } })
             }
             Event::Transfer(v) if v.state == State::Failed => json!({ "kind": "end", "id": v.id, "title": v.title, "body": "The transfer failed" }),
+            Event::Update => {
+                let u = e.update();
+                match u.release.filter(|r| matches!(u.now, update::Step::Ready { .. }) && r.version != told) {
+                    Some(r) => {
+                        told.clone_from(&r.version);
+                        json!({ "kind": "end", "id": "update", "title": format!("Aether Share {} is ready", r.version), "body": "Open to install it" })
+                    }
+                    None => Value::Null,
+                }
+            }
             _ => Value::Null,
         };
         let live: Vec<View> = e.transfers().into_iter().filter(|t| !t.state.over()).collect();
@@ -229,6 +240,7 @@ async fn call(cmd: &str, a: Args) -> Result<Value> {
         "put_back" => return Ok(json!(e.put_back(&a.item)?)),
         "remove_item" => e.remove_item(&a.item, a.delete)?,
         "clear_items" => e.clear_items(),
+        "metered" => e.set_metered(a.on),
         "check_update" => e.check_update().await?,
         "load_update" => drop(e.load_update().await?),
         "ready_update" => {

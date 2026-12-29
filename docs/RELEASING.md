@@ -24,7 +24,7 @@ The signature means that the owner released these files. It cannot show that Git
 There is no certificate for Windows (it costs money every year), so SmartScreen warns when the installer comes from a browser. Setting one up later needs `bundle.windows.certificateThumbprint` or `signCommand` in `tauri.conf.json`. The Linux packages carry no signature of their own.
 
 ## How the app updates itself
-*About, Check now*, or once a day if that is switched on. The app asks GitHub's public API for the latest release, shows its number and notes, and does nothing more until a button is pressed. *Download* fetches `SHA256SUMS`, checks the signature and the version in its first line, fetches the package and compares. *Install…* asks once more.
+Once a day unless that is switched off, or with *About, Check now*. The app asks GitHub's public API for the latest release, and shows its number and notes. Then it downloads by itself (phones not over mobile data), or with *Download*. It fetches `SHA256SUMS`, checks the signature and the version in its first line, fetches the package and compares. *Install…* asks once more.
 
 | Installed from | What happens |
 |---|---|

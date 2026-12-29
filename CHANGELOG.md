@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0, 2026-12-29
+- **Updates by themselves**: the app looks once a day, downloads a new version in the background and says when it is ready. One press installs it. On a phone it does not use mobile data for that. *About, Update automatically* switches it off
+- A new version is shown on top of every page, and as a notification
+- Looking for updates says so if GitHub shows no version, instead of "This is the newest version"
+- Clearer: paired or not is always readable on a device, release notes are laid out, and on phones nothing covers the list of devices
+- The package of an update is deleted after it was installed
+
 ## 0.2.1, 2026-12-29
 The first public version.
 

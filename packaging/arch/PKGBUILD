@@ -1,6 +1,6 @@
 # Builds from the checked out repository: cd packaging/arch && makepkg -si
 pkgname=aether-share
-pkgver=0.2.1
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Send files straight to nearby devices: encrypted, verified, resumable'
 arch=(x86_64 aarch64)

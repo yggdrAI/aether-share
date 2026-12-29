@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Environment;
@@ -88,14 +89,27 @@ public class Engine extends Service {
         if (self != this) return;
         networks = new ConnectivityManager.NetworkCallback() {
             private String last;
+            private Boolean metered;
             @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) {
                 String now = n + " " + p.getLinkAddresses();
                 if (last != null && !last.equals(now)) changed();
                 last = now;
             }
+            // Comes at once for the network that is there, too
+            @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) {
+                boolean now = !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+                if (metered != null && metered == now) return;
+                metered = now;
+                tellMetered();
+            }
             @Override public void onLost(Network n) { last = ""; }
         };
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(networks);
+    }
+    /** Updates are fetched by themselves only where that costs nothing. Asks again, because threads may overtake each other. */
+    private void tellMetered() {
+        ConnectivityManager m = getSystemService(ConnectivityManager.class);
+        new Thread(() -> { try { Native.call("metered", "on", m.isActiveNetworkMetered()); } catch (Exception e) { Log.w(TAG, "metered", e); } }).start();
     }
     private static void changed() {
         new Thread(() -> { try { Native.call("network"); } catch (Exception e) { Log.w(TAG, "network", e); } }).start();

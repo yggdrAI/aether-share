@@ -305,9 +305,18 @@ fn take_args(app: &AppHandle, args: impl Iterator<Item = String>, cwd: &str) {
     }
 }
 
+/// The version that was fetched and waits, once for each
+fn ready(e: &Engine, told: &mut String) -> Option<String> {
+    let u = e.update();
+    let v = u.release.filter(|r| matches!(u.now, update::Step::Ready { .. }) && r.version != *told)?.version;
+    told.clone_from(&v);
+    Some(v)
+}
+
 /// Passes events on to the window, and to the person if the window is not in front
 async fn listen(app: AppHandle, e: Engine) {
     let mut ev = e.subscribe();
+    let mut told = String::new();
     loop {
         let x = match ev.recv().await {
             Ok(x) => x,
@@ -333,6 +342,7 @@ async fn listen(app: AppHandle, e: Engine) {
             }
             Event::Transfer(v) if v.state == State::Done && v.text.is_none() => Some((v.title.clone(), if v.incoming { "Received and verified" } else { "Sent and verified" })),
             Event::Transfer(v) if v.state == State::Failed => Some((v.title.clone(), "The transfer failed")),
+            Event::Update => ready(&e, &mut told).map(|v| (format!("Aether Share {v} is ready"), "Open Aether Share to install it")),
             _ => None,
         };
         let _ = app.emit("change", &x);
@@ -347,7 +357,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let h = app.handle().clone();
     let dir = std::env::var_os("AETHER_SHARE_DATA").map_or_else(store::default_dir, PathBuf::from);
     let engine = tauri::async_runtime::block_on(Engine::start(&dir, None))?;
-    engine.set_source(update::Source { package: package().map(|p| p.1.into()), ..Default::default() });
+    engine.set_source(update::Source { package: package().map(|p| p.1.into()), watch: true, ..Default::default() });
     app.manage(engine.clone());
     app.manage(App::default());
     let cwd = std::env::current_dir().unwrap_or_default();

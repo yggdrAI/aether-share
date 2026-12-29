@@ -79,10 +79,14 @@ pub struct Source {
     /// The end of the package's name, such as "windows-x64-setup.exe"
     pub package: Option<String>,
     pub version: String,
+    /// Whether this program can show a new version to somebody. The command line cannot, and never asks by itself
+    pub watch: bool,
+    /// The network costs money by the byte: look, but fetch only when asked to
+    pub metered: bool,
 }
 impl Default for Source {
     fn default() -> Self {
-        Self { api: API.into(), key: KEY.into(), package: None, version: env!("CARGO_PKG_VERSION").into() }
+        Self { api: API.into(), key: KEY.into(), package: None, version: env!("CARGO_PKG_VERSION").into(), watch: false, metered: false }
     }
 }
 
@@ -118,6 +122,9 @@ impl Engine {
     pub fn set_source(&self, s: Source) {
         *self.inner.source.lock().unwrap_or_else(|e| e.into_inner()) = s;
     }
+    pub fn set_metered(&self, on: bool) {
+        self.inner.source.lock().unwrap_or_else(|e| e.into_inner()).metered = on;
+    }
     fn step(&self, s: Step) {
         self.news().now = s;
         self.emit(Event::Update);
@@ -135,6 +142,10 @@ impl Engine {
         self.step(Step::Checking);
         match self.look().await {
             Ok(r) => {
+                if r.is_none() {
+                    // This is the newest: the package it came from is of no use any more
+                    let _ = tokio::fs::remove_dir_all(self.updates()).await;
+                }
                 let mut n = self.news();
                 // What was fetched already stays ready
                 let ready = r.as_ref().filter(|r| r.size.is_some()).and_then(|r| self.package(r)).map(|p| self.updates().join(p)).filter(|p| p.is_file());
@@ -153,7 +164,7 @@ impl Engine {
         let s = self.source();
         let r = self.web()?.get(format!("{}/releases/latest", s.api)).header("Accept", "application/vnd.github+json").send().await.context("GitHub cannot be reached. Is this device online?")?;
         match r.status().as_u16() {
-            404 => return Ok(None), // nothing is released
+            404 => anyhow::bail!("GitHub shows no released version of Aether Share"),
             403 | 429 => anyhow::bail!("GitHub wants a break from this network. Try again in an hour"),
             _ => {}
         }
@@ -248,15 +259,28 @@ impl Engine {
     pub fn update_failed(&self, why: String) {
         self.step(Step::Failed { why });
     }
-    /// Once a day, only if the person switched that on
+    /// Looks if a day has passed, and fetches what is new. Does nothing if the person switched that off
+    pub async fn stay_new(&self) -> Result<()> {
+        let s = self.source();
+        if !s.watch || !self.config().auto_update {
+            return Ok(());
+        }
+        if crate::store::now().saturating_sub(self.update().checked) > 24 * 3600 {
+            self.check_update().await?;
+        }
+        let u = self.update();
+        if !s.metered && u.release.is_some_and(|r| r.size.is_some()) && matches!(u.now, Step::Idle | Step::Failed { .. }) {
+            self.load_update().await?;
+        }
+        Ok(())
+    }
     pub(crate) async fn daily(self) {
         let wait = |s| tokio::time::sleep(Duration::from_secs(s));
         tokio::select! { _ = wait(20) => {}, _ = self.stopping() => return }
         loop {
-            if self.config().check_updates && crate::store::now().saturating_sub(self.update().checked) > 24 * 3600 {
-                let _ = self.check_update().await;
-            }
-            tokio::select! { _ = wait(3600) => {}, _ = self.stopping() => return }
+            // After a failure not at once again: a damaged package would be fetched over and over
+            let pause = tokio::select! { r = self.stay_new() => if r.is_ok() { 60 } else { 3600 }, _ = self.stopping() => return };
+            tokio::select! { _ = wait(pause) => {}, _ = self.stopping() => return }
         }
     }
 }

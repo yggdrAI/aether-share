@@ -59,7 +59,7 @@ const config = (o, ok = "Saved") => call("set_config", { config: { ...S.config, 
 
 function device(d, extra) {
   return h("button.card.device" + (d.online ? "" : ".away"), extra, tile(kind(d.platform)),
-    h("span", null, h("b.cut", null, d.name), h("span.soft.cut.small", null, [system(d.platform), d.online ? "nearby" : "away", d.trusted ? "paired" : "not paired"].join(" · "))), h("span.tick", { "aria-hidden": "true" }, icon("check")));
+    h("span", null, h("b.cut", null, d.name), h("span.soft.cut.small", null, [d.trusted ? "Paired" : "Not paired", system(d.platform), d.online ? "" : "away"].filter(Boolean).join(" · "))), h("span.tick", { "aria-hidden": "true" }, icon("check")));
 }
 
 // ---- received files
@@ -149,17 +149,30 @@ async function sortBox() {
 }
 
 // ---- new versions
+let later = "";
 const news = () => S.update.release, installs = { setup: "Installs and starts again by itself. Your settings and paired devices stay.", appimage: "Replaces this AppImage and starts again. The old one stays next to it with “.old” at the end.", apk: "Android asks you once more. The first time, it also asks you to allow installing from this app.", deb: "Opens the package in your system's installer, which asks for your password.", rpm: "Opens the package in your system's installer, which asks for your password." };
+const install = () => { const v = news().version; confirmBox(`Install ${v}?`, installs[S.package], "Install", async () => { if (await call("install_update") !== undefined && ["deb", "rpm"].includes(S.package)) toast("If no installer opened, use the download page"); }, "Not now"); };
+/** On top of every page, once a new version waits, until "Later" */
+function updateBar() {
+  const r = news(), ready = S.update.now.step === "ready"; if (!r || page === "about" || later === r.version || !ready && r.size) return null;
+  return h("div.card.new", { role: "status" }, tile("up"), h("div.fill", null, h("b", null, ready ? `Version ${r.version} is ready to install` : `Version ${r.version} is available`), h("p.soft.small", null, ready ? "Downloaded and verified. Settings and paired devices stay." : `You have ${S.version}.`)),
+    h("div.acts", null, h("button.bare", { onclick: () => { later = r.version; draw(true); } }, "Later"), h("button", { onclick: to("about") }, "What is new"), ready ? h("button.main", { onclick: install }, "Update…") : null));
+}
+/** The part of the notes that is about this version, as text: lists and bold words, nothing else */
+function notes(t) {
+  const bold = l => l.split(/\*\*(.+?)\*\*/).map((x, i) => i % 2 ? h("b", null, x) : x.replace(/\*(.+?)\*/g, "$1").replaceAll("`", "")).filter(x => x !== "");
+  const l = t.split(/^### /m)[0].split("\n").map(l => l.trim()).filter(Boolean);
+  return l.length ? l.map(l => /^[-*] /.test(l) ? h("p.point", null, ...bold(l.slice(2))) : h("p", null, ...bold(l))) : "No notes were written.";
+}
 function updateCard() {
   const u = S.update, r = u.release, s = u.now.step, all = r?.size, site = h("button", { onclick: () => call("open_page") }, "Open the download page");
-  const install = () => confirmBox(`Install ${r.version}?`, installs[S.package], "Install", async () => { if (await call("install_update") !== undefined && ["deb", "rpm"].includes(S.package)) toast("If no installer opened, use the download page"); }, "Not now");
-  return h("div.card", { style: "margin-top:18px" }, h("div.row", { style: "padding:0;border:0" }, tile(r ? "up" : "check", r ? "" : "done"), h("div.fill", { role: "status" }, h("b", null, r ? `Version ${r.version} is available` : s === "checking" ? "Looking for a new version" : u.checked ? "This is the newest version" : "Version " + S.version), h("p.soft.small", null, r ? `You have ${S.version}.${r.published ? " Released " + new Date(r.published).toLocaleDateString([], { dateStyle: "medium" }) + "." : ""}${all ? " " + size(all) + " to download." : ""}` : u.checked ? `${S.version}, checked ${when(u.checked)}` : "Not checked yet")),
+  return h("div.card", { style: "margin-top:18px" }, h("div.row", { style: "padding:0;border:0" }, tile(r ? "up" : "check", r ? "" : "done"), h("div.fill", { role: "status" }, h("b", null, r ? `Version ${r.version} is available` : s === "checking" ? "Looking for a new version" : u.checked ? "This is the newest version" : "Version " + S.version), h("p.soft.small", null, r ? `You have ${S.version}.${r.published ? " Released " + new Date(r.published).toLocaleDateString([], { dateStyle: "medium" }) + "." : ""}${all && s !== "ready" ? " " + size(all) + " to download." : ""}` : u.checked ? `${S.version}, checked ${when(u.checked)}` : "Not checked yet")),
       h("button", { disabled: s === "checking" || s === "loading", onclick: () => call("check_update") }, s === "checking" ? "Checking…" : "Check now")),
     s === "failed" ? h("div.hint", { role: "alert" }, h("div.fill", null, h("b.bad", null, "That did not work"), h("p.soft", null, u.now.why + ". Nothing was changed. Try again, or get it from the download page."))) : null,
-    r ? [h("h2", null, "What is new"), h("div.notes.text", { tabIndex: 0, role: "region", "aria-label": "Release notes" }, r.notes.trim() || "No notes were written.")] : null,
+    r ? [h("h2", null, "What is new"), h("div.notes", { tabIndex: 0, role: "region", "aria-label": "Release notes" }, notes(r.notes))] : null,
     s === "loading" ? [h("div.bar", { role: "progressbar", "aria-label": "Download", "aria-valuenow": Math.round(100 * u.now.done / (all || 1)) }, h("i", { style: `transform:scaleX(${u.now.done / (all || 1)})` })), h("p.soft.num", null, `${size(u.now.done)} of ${size(all)}`)] : null,
     r ? h("div.acts", { style: "margin-top:16px" }, s === "ready" ? h("button.main", { onclick: install }, "Install…") : all && s !== "loading" ? h("button.main", { onclick: () => call("load_update") }, s === "failed" ? "Try again" : "Download") : null, site, s === "ready" ? h("span.good", null, "Downloaded, signature verified") : !all ? h("span.soft", null, "This installation has no package of its own. Get the new one from the download page.") : null) : s === "failed" ? site : null,
-    h("label.row", { style: "padding:16px 0 0" }, h("div.fill", null, h("b", null, "Look once a day"), h("p.soft.small", null, "Asks GitHub, which then sees your IP address. Nothing is downloaded or installed by itself.")), tick("Look for new versions once a day", S.config.check_updates, on => config({ check_updates: on }))));
+    h("label.row", { style: "padding:16px 0 0" }, h("div.fill", null, h("b", null, "Update automatically"), h("p.soft.small", null, `Looks once a day and downloads what is new${phone ? ", but not over mobile data" : ""}. You decide when to install it. GitHub sees your IP address.`)), tick("Update automatically", S.config.auto_update, on => config({ auto_update: on }))));
 }
 
 // Name, icon, content, and what it belongs to if the phone's bar has no room for it
@@ -178,7 +191,7 @@ const PAGES = {
       h("div", { style: "display:flex;align-items:end" }, step(2, "To whom", list.length), h("span", { style: "flex:1" }), act("again", "Look for devices again", () => call("refresh", {}, "Looking for devices"), ".bare")),
       S.devices.length ? h("div.grid", null, S.devices.map(d => device(d, { "aria-pressed": String(chosen.has(d.id)), onclick: () => { chosen.has(d.id) ? chosen.delete(d.id) : chosen.add(d.id); draw(); } })))
         : h("div.card.none", null, tile("phone"), h("b", null, S.config.discovery ? "Nobody nearby yet" : "Finding devices is switched off"), h("p.soft", null, "Open Aether Share on the other device, in the same network. If it does not appear, or is somewhere else, pair with a code."), h("div.acts", null, h("button", { onclick: invite }, "Show my code"), h("button", { onclick: joinBox }, "Enter a code…"))),
-      h("div.go", null, h("div.fill", null, h("b.cut", null, !files.length ? "Choose something to send" : !list.length ? "Choose a device" : `To ${names.join(", ")}`), h("span.soft.cut.small", null, !files.length ? "Then a device" : files.length === 1 ? base(files[0]) : many(files.length, "file or folder", "files or folders"))), h("button.main.big", { disabled: !files.length || !list.length, onclick: go }, list.length > 1 ? `Send to ${list.length}` : "Send")),
+      h("div.go" + (files.length || list.length ? "" : ".idle"), null, h("div.fill", null, h("b.cut", null, !files.length ? "Choose something to send" : !list.length ? "Choose a device" : `To ${names.join(", ")}`), h("span.soft.cut.small", null, !files.length ? "Then a device" : files.length === 1 ? base(files[0]) : many(files.length, "file or folder", "files or folders"))), h("button.main.big", { disabled: !files.length || !list.length, onclick: go }, list.length > 1 ? `Send to ${list.length}` : "Send")),
     ];
   }],
   moves: ["Transfers", "moves", () => {
@@ -235,7 +248,7 @@ const PAGES = {
     const change = (p, c) => call("update_peer", { device: p.id, change: c }), on = id => S.devices.some(d => d.id === id && d.online);
     return [head("Devices", "Pairing makes sure a device is the one you mean", h("button", { onclick: joinBox }, "Enter a code…"), h("button.main", { onclick: invite }, "Show my code")),
       h("h2", null, "Paired"), own.length ? h("div.card.list", null, own.map(p => h("div.row", null, tile(kind(p.platform)), h("div.fill", null, h("b.cut", null, p.name), h("span.meta", null, h("span", null, system(p.platform)), h("span.tag" + (on(p.id) ? ".good" : ""), null, on(p.id) ? "Nearby" : "Away"))),
-        h("div.acts", null, h("label.soft", { style: "display:flex;gap:9px;align-items:center" }, "Accept without asking", h("input", { type: "checkbox", checked: p.auto_accept, onchange: e => change(p, { auto_accept: e.target.checked }) })),
+        h("div.acts", null, h("label.soft.auto", null, "Accept without asking", h("input", { type: "checkbox", checked: p.auto_accept, onchange: e => change(p, { auto_accept: e.target.checked }) })),
         h("button.icon.bare" + (p.favorite ? ".warn" : ""), { title: "Favourite", "aria-label": `${p.name} is a favourite`, "aria-pressed": String(p.favorite), onclick: () => change(p, { favorite: !p.favorite }) }, icon("star")),
         h("button", { "aria-label": `Test the connection to ${p.name}`, onclick: async () => { const r = await call("check", { device: p.id }); if (r) toast(`${way(r)}, ${r.rtt_ms.toFixed(1)} ms`); } }, "Test"),
         h("button", { "aria-label": `Forget ${p.name}`, onclick: () => confirmBox(`Forget ${p.name}?`, "Running transfers with it end, and it has to pair again.", "Forget", () => call("forget", { device: p.id })) }, "Forget…"))))) : none("shield", "No paired devices", "Show a code here and scan it with the other device. Only paired devices can send without asking."),
@@ -326,7 +339,7 @@ function draw(now) {
   const busy = !now && m.contains(was) && /INPUT|SELECT|TEXTAREA/.test(was.tagName) && was.type !== "checkbox";
   if (!busy || drawn !== page) {
     const same = drawn === page, at = same ? m.scrollTop : 0, f = same ? [...m.querySelectorAll("button,input,select")].indexOf(was) : -1, mark = f >= 0 && was.id === "find" ? was.selectionStart : null;
-    m.replaceChildren(...PAGES[page][2]().flat(3).filter(Boolean)); m.scrollTop = at; drawn = page;
+    m.replaceChildren(...[updateBar(), ...PAGES[page][2]()].flat(3).filter(Boolean)); m.scrollTop = at; drawn = page;
     const e = f >= 0 ? m.querySelectorAll("button,input,select")[f] : null; e?.focus({ preventScroll: true }); if (mark !== null && e?.id === "find") e.setSelectionRange(mark, mark);
   }
   const q = question(), l = document.getElementById("layer");

@@ -41,11 +41,10 @@ async fn only_the_genuine_version_is_fetched() {
         put("/releases/latest", serde_json::json!({ "tag_name": tag, "body": "What is new", "html_url": "https://github.com/x", "assets": l }).to_string().as_bytes());
     };
     let key = iroh::SecretKey::generate();
-    e.set_source(Source { api: at.clone(), key: HEXLOWER.encode(key.public().as_bytes()), package: Some("test.exe".into()), version: "0.2.0".into() });
+    e.set_source(Source { api: at.clone(), key: HEXLOWER.encode(key.public().as_bytes()), package: Some("test.exe".into()), version: "0.2.0".into(), watch: false, metered: true });
 
     // Nothing released, the same, an older one
-    e.check_update().await.unwrap();
-    assert!(e.update().release.is_none() && e.update().checked > 0);
+    assert!(e.check_update().await.is_err() && e.update().checked == 0, "nothing released is not the same as being up to date");
     for v in ["v0.2.0", "v0.1.9"] {
         release(v, "/good");
         e.check_update().await.unwrap();
@@ -89,5 +88,24 @@ async fn only_the_genuine_version_is_fetched() {
     // Somebody changes the file while it waits: it is fetched anew
     std::fs::write(&p, "bad").unwrap();
     assert!(std::fs::read(e.ready_update().await.unwrap()).unwrap() == package);
+    // By itself: only where somebody sees it, not where it costs money, and not if it is switched off
+    std::fs::remove_file(&p).unwrap();
+    e.check_update().await.unwrap();
+    let state = async || {
+        e.stay_new().await.unwrap();
+        matches!(e.update().now, Step::Ready { .. })
+    };
+    assert!(!state().await, "nobody would see it");
+    e.set_source(Source { watch: true, ..e.source() });
+    assert!(!state().await, "it costs money");
+    e.set_metered(false);
+    e.set_config(Config { auto_update: false, ..e.config() }).await.unwrap();
+    assert!(!state().await, "it is switched off");
+    e.set_config(Config { auto_update: true, ..e.config() }).await.unwrap();
+    assert!(state().await && std::fs::read(&p).unwrap() == package);
+    // Once it is installed, what was fetched goes away
+    e.set_source(Source { version: "9.1.0".into(), ..e.source() });
+    e.check_update().await.unwrap();
+    assert!(e.update().release.is_none() && !p.exists());
     e.shutdown().await;
 }

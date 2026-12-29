@@ -57,8 +57,8 @@ pub struct Config {
     pub retry_for: u64,
     /// Sorting what arrives
     pub organize: Organize,
-    /// Ask GitHub once a day whether there is a new version. Off unless the person turns it on
-    pub check_updates: bool,
+    /// Ask GitHub once a day for a new version, and fetch it. Installing still needs the person
+    pub auto_update: bool,
 }
 
 impl Default for Config {
@@ -75,7 +75,7 @@ impl Default for Config {
             limit: 0,
             retry_for: 600,
             organize: Organize::default(),
-            check_updates: false,
+            auto_update: true,
         }
     }
 }

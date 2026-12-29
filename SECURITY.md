@@ -24,6 +24,6 @@ The key and the list of devices are readable by your user only (mode 600 in a 70
 - **Others on your network see** that you use Aether Share, and your device's name. Switch discovery off to avoid that.
 - **With internet connections on**, the relay and address servers see your key, your IP address, and how much is sent, never the content. This is off by default, and local transfers do not use them even then.
 - **Received files are not scanned** for malware, and a document can be dangerous to the program that opens it.
-- **Looking for updates** asks GitHub, which sees your IP address. It happens only when you press the button, or once a day if you switch that on.
+- **Looking for updates** asks GitHub, which sees your IP address. The apps do it once a day and download what is new; *About, Update automatically* switches that off. Nothing is installed before you say so. The command line never asks.
 - **Deleting** in the list of files is final; there is no trash.
 - Nobody independent has reviewed this code.
