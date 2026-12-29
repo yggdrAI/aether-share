@@ -1,0 +1,14 @@
+name: Update on Windows
+on: { push: { branches: [try-update] } }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx --yes @tauri-apps/cli@2 build
+        working-directory: apps/desktop
+      - run: mkdir out; cp target/release/bundle/nsis/*-setup.exe out/old-setup.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: old, path: out }
