@@ -303,8 +303,16 @@ const waysBox = () => { const b = box(h("h1", null, "Ways to connect"), h("p.sof
 
 // ---- boxes
 let from = null;
+/** A key that is still down, and whether it opened the box: then it must not press a button in there as well */
+let down = false, stale = false;
+for (const t of ["keydown", "keypress", "keyup"]) addEventListener(t, e => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  if (stale) { e.preventDefault(); e.stopImmediatePropagation(); }
+  down = t !== "keyup"; if (!down) stale = false;
+}, true);
+addEventListener("blur", () => { down = stale = false; });
 function box(...kids) { return h("div.box", { role: "dialog", "aria-modal": "true", "aria-label": kids[0].textContent }, ...kids); }
-function open(b) { modal ??= (from = document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent, b); modal = b; draw(); (b.querySelector("input:not([type=checkbox]),textarea") ?? b.querySelector(".end button.main") ?? b.querySelector("button"))?.focus(); }
+function open(b) { stale = down; modal ??= (from = document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent, b); modal = b; draw(); (b.querySelector("input:not([type=checkbox]),textarea") ?? b.querySelector(".end button.main") ?? b.querySelector("button"))?.focus(); }
 /** The focus goes back to the button that opened it; the page may have been drawn again since */
 function close() { modal = null; draw(true); if (from) [...document.querySelectorAll("#page button")].find(b => (b.getAttribute("aria-label") ?? b.textContent) === from)?.focus({ preventScroll: true }); from = null; }
 const bottom = (...x) => h("div.end", null, ...x);
@@ -348,12 +356,13 @@ function draw(now) {
   // Somebody is typing: do not take the field away under their hands
   const busy = !now && m.contains(was) && /INPUT|SELECT|TEXTAREA/.test(was.tagName) && was.type !== "checkbox";
   if (!busy || drawn !== page) {
-    const same = drawn === page, at = same ? m.scrollTop : 0, f = same ? [...m.querySelectorAll("button,input,select")].indexOf(was) : -1, mark = f >= 0 && was.id === "find" ? was.selectionStart : null;
+    const same = drawn === page, at = same ? m.scrollTop : 0, all = () => [...m.querySelectorAll("button,input,select")], label = e => e?.getAttribute("aria-label") ?? e?.textContent, old = all(), f = same ? old.indexOf(was) : -1, mark = f >= 0 && was.id === "find" ? was.selectionStart : null;
     m.replaceChildren(...[updateBar(), ...PAGES[page][2]()].flat(3).filter(Boolean)); m.scrollTop = at; drawn = page;
-    const e = f >= 0 ? m.querySelectorAll("button,input,select")[f] : null; e?.focus({ preventScroll: true }); if (mark !== null && e?.id === "find") e.setSelectionRange(mark, mark);
+    // The same button, even if others came or went before it; never a different one in its place
+    const l = f >= 0 ? all() : [], e = label(l[f]) === label(was) ? l[f] : l.find(x => label(x) === label(was)) ?? (l.length === old.length ? l[f] : null); e?.focus({ preventScroll: true }); if (mark !== null && e?.id === "find") e.setSelectionRange(mark, mark);
   }
   const q = question(), l = document.getElementById("layer");
-  if (q) { if (asked !== q[0]) { asked = q[0]; const b = q[1](); l.replaceChildren(b); b.querySelector("button")?.focus(); } }
+  if (q) { if (asked !== q[0]) { asked = q[0]; stale = down; const b = q[1](); l.replaceChildren(b); b.querySelector("button")?.focus(); } }
   else { asked = null; if (modal) { if (l.firstChild !== modal) l.replaceChildren(modal); } else l.replaceChildren(); }
   nav.inert = m.inert = !!l.firstChild; // the keyboard stays in the box
 }
@@ -366,7 +375,7 @@ matchMedia("(prefers-color-scheme: light)").addEventListener("change", look);
 window.__back = () => { if (asked) return true; if (modal) { close(); return true; } if (page !== "send") { page = PAGES[page][3] ?? "send"; draw(); return true; } return false; };
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && modal && !asked) return close();
-  const k = Object.keys(PAGES)[+e.key - 1]; if (e.ctrlKey && k) { page = k; draw(); e.preventDefault(); }
+  const k = Object.keys(PAGES).filter(k => k !== "sorting")[+e.key - 1]; if (e.ctrlKey && k) { page = k; draw(); e.preventDefault(); }
 });
 let soon = null;
 window.__TAURI__.event.listen("change", e => { const x = e.payload; if (x?.event === "problem") toast(x.data); if (x?.event === "paired") { close(); toast(x.data.ok ? `${x.data.name} is paired` : `Not paired with ${x.data.name}`); } if (!x?.event || x.event === "items") loadItems(); soon ??= setTimeout(() => { soon = null; load(); }, 60); });

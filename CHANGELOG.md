@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1, 2026-12-30
+- **Fixed**: with the keyboard, one press of Enter could open a question such as *Clear the history?* and answer it at the same time. It now waits for a second press
+- The keyboard's place on a page no longer jumps to another button when something appears or disappears
+- Ctrl and a number opens the page with that place in the menu
+
 ## 0.5.0, 2026-12-30
 - **More ways to connect**: networks with IPv6 only, also where they block the usual search, and IPv6 addresses entered by hand
 - A cable, a hotspot or tethering that comes up while the app runs is noticed within seconds instead of up to a minute

@@ -9,7 +9,7 @@ Send files, folders and text straight to nearby devices. No account, no cloud, n
 - **Sorted, if you like.** Rules put what arrives into folders by kind, sender, date or name, and a searchable list knows where everything is.
 - **You decide.** Every offer needs a yes, unless you switched that off for a paired device.
 
-**State: 0.5.0, an early version.** It was tested on Linux (Arch, Hyprland), and on Android 16 in an emulator. On Windows, every release is installed and receives a file on GitHub's Windows Server before it comes out. A real phone and an ordinary Windows computer have seen little use yet. There is no macOS or iOS app. [What works where](docs/COMPATIBILITY.md) has the details.
+**State: 0.5.1, an early version.** It was tested on Linux (Arch, Hyprland), and on Android 16 in an emulator. On Windows, every release is installed and receives a file on GitHub's Windows Server before it comes out. A real phone and an ordinary Windows computer have seen little use yet. There is no macOS or iOS app. [What works where](docs/COMPATIBILITY.md) has the details.
 
 ## Install
 **[Download the latest version](https://github.com/yggdrAI/aether-share/releases/latest)**
