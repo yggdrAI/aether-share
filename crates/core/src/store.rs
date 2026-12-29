@@ -1,4 +1,5 @@
 //! Everything kept on this device: its key, settings, trusted devices and history. Plain files, written whole and swapped in.
+use crate::library::Organize;
 use anyhow::{Context, Result, bail};
 use iroh::{EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -17,6 +18,7 @@ pub enum Conflict {
     /// Keep both: the new one becomes "name (1)"
     #[default]
     Rename,
+    /// The new one takes the name, the old one becomes "name (1)": nothing is lost
     Overwrite,
     /// Keep the one that is there
     Skip,
@@ -53,11 +55,28 @@ pub struct Config {
     pub limit: u64,
     /// How long to keep trying after a connection is lost, in seconds
     pub retry_for: u64,
+    /// Sorting what arrives
+    pub organize: Organize,
+    /// Ask GitHub once a day whether there is a new version. Off unless the person turns it on
+    pub check_updates: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { name: device_name(), downloads: downloads(), conflict: Conflict::Rename, internet: Internet::Off, discovery: true, port: 45710, streams: 6, parallel: 3, limit: 0, retry_for: 600 }
+        Self {
+            name: device_name(),
+            downloads: downloads(),
+            conflict: Conflict::Rename,
+            internet: Internet::Off,
+            discovery: true,
+            port: 45710,
+            streams: 6,
+            parallel: 3,
+            limit: 0,
+            retry_for: 600,
+            organize: Organize::default(),
+            check_updates: false,
+        }
     }
 }
 

@@ -59,6 +59,7 @@ fn start(dir: PathBuf, name: String, downloads: PathBuf) -> Result<()> {
     }
     let config = if dir.join("config.json").exists() { None } else { Some(Config { name, downloads, ..Config::default() }) };
     let engine = runtime()?.block_on(Engine::start(&dir, config.clone()))?;
+    engine.set_source(update::Source { package: Some("android.apk".into()), ..Default::default() });
     if let Some(c) = config {
         runtime()?.block_on(engine.set_config(c))?;
     }
@@ -136,6 +137,11 @@ struct Args {
     index: usize,
     config: Option<Config>,
     change: Change,
+    item: String,
+    folder: PathBuf,
+    delete: bool,
+    ids: Vec<String>,
+    rules: Vec<Rule>,
     /// A picture from the camera: brightness only, one byte for each point
     width: usize,
     data: String,
@@ -157,7 +163,7 @@ async fn call(cmd: &str, a: Args) -> Result<Value> {
         "state" => {
             let s = shown();
             return Ok(json!({
-                "id": e.id(), "config": e.config(), "devices": e.devices(), "peers": e.peers(), "transfers": e.transfers(), "history": e.history(),
+                "id": e.id(), "config": e.config(), "devices": e.devices(), "peers": e.peers(), "transfers": e.transfers(), "history": e.history(), "update": e.update(), "package": "apk",
                 "addresses": e.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>(),
                 "pairs": s.pairs.values().collect::<Vec<_>>(), "texts": s.texts, "given": s.given, "given_text": s.given_text,
                 "version": env!("CARGO_PKG_VERSION"), "platform": "android",
@@ -209,6 +215,27 @@ async fn call(cmd: &str, a: Args) -> Result<Value> {
         "first" => e.prioritize(&a.transfer, 1),
         "set_config" => e.set_config(a.config.context("no settings")?).await?,
         "clear_history" => e.clear_history()?,
+        "items" => return Ok(json!(e.items())),
+        "item" => {
+            let i = e.item(&a.item)?;
+            return Ok(json!({ "path": i.path, "opens": i.opens(), "folder": i.path.is_dir() }));
+        }
+        "preview" => return Ok(json!(e.preview(&a.rules)?)),
+        "sort" => {
+            let (moved, problems) = e.sort(&a.ids);
+            return Ok(json!({ "moved": moved, "problems": problems }));
+        }
+        "move_item" => return Ok(json!(e.move_item(&a.item, &a.folder)?)),
+        "put_back" => return Ok(json!(e.put_back(&a.item)?)),
+        "remove_item" => e.remove_item(&a.item, a.delete)?,
+        "clear_items" => e.clear_items(),
+        "check_update" => e.check_update().await?,
+        "load_update" => drop(e.load_update().await?),
+        "ready_update" => {
+            ensure!(e.transfers().iter().all(|t| t.state.over()), "a transfer is running. Install when it has ended");
+            return Ok(json!(e.ready_update().await?));
+        }
+        "update_failed" => e.update_failed(a.text.unwrap_or_default()),
         "drop_text" => {
             let mut s = shown();
             if a.index < s.texts.len() {

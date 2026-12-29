@@ -1,6 +1,7 @@
 //! Receiving: ask the person, take the files into a hidden folder next to their destination, verify, and only then
 //! move each one into place. What has arrived survives a lost connection and a restart.
 use crate::engine::{Answer, Engine, Event, Key};
+use crate::library::Arrived;
 use crate::names;
 use crate::proto::{self, Hash, Have, Hello, Kind, MAX_CHUNK, Msg, Offer};
 use crate::route;
@@ -37,6 +38,9 @@ struct Saved {
     /// Name of a sent folder -> name it got here
     roots: HashMap<String, String>,
     conflict: Conflict,
+    /// The person chose this folder for this transfer: nothing is sorted away from it
+    #[serde(default)]
+    chosen: bool,
     at: u64,
 }
 
@@ -181,13 +185,13 @@ async fn work(e: &Engine, conn: &Connection, s: &mut SendStream, mut r: RecvStre
     let saved = match read_json::<Saved>(&folder.join("state.json")).ok().flatten().filter(|s| s.offer == print && s.peer == t.peer) {
         Some(s) => s,
         None => {
-            let dest = if e.auto_accepts(t.peer) {
-                e.config().downloads
+            let (dest, chosen) = if e.auto_accepts(t.peer) {
+                (e.config().downloads, false)
             } else {
                 let Some(answer) = e.ask_offer(t) else { return Err(End::Over(State::Declined, Some("too many open questions".into()))) };
                 tokio::select! {
                     a = timeout(PATIENCE, answer) => match a {
-                        Ok(Ok(Answer::Accept { folder })) => folder.unwrap_or_else(|| e.config().downloads),
+                        Ok(Ok(Answer::Accept { folder })) => folder.map_or_else(|| (e.config().downloads, false), |f| (f, true)),
                         Ok(Ok(Answer::Decline)) => return Err(End::Over(State::Declined, Some("declined".into()))),
                         _ => return Err(End::Over(State::Declined, Some("nobody answered".into()))),
                     },
@@ -196,7 +200,7 @@ async fn work(e: &Engine, conn: &Connection, s: &mut SendStream, mut r: RecvStre
                     _ = t.cancel.cancelled() => { say_goodbye(s, conn).await; return Err(End::Over(State::Cancelled, None)) }
                 }
             };
-            Saved { peer: t.peer, offer: print, dest, roots: HashMap::new(), conflict: e.config().conflict, at: now() }
+            Saved { peer: t.peer, offer: print, dest, roots: HashMap::new(), conflict: e.config().conflict, chosen, at: now() }
         }
     };
     if let Some(text) = &offer.text {
@@ -231,8 +235,8 @@ async fn work(e: &Engine, conn: &Connection, s: &mut SendStream, mut r: RecvStre
         tokio::select! {
             u = conn.accept_uni() => { let (job, u) = (job.clone(), u?); tasks.spawn(async move { take(&job, u).await }); }
             Some(g) = tasks.join_next() => match g.context("a worker stopped")?? {
-                Got::Done(i) => {
-                    writeln!(log, "{i}").map_err(|e| failed(e.into()))?;
+                Got::Done(i, hash, name) => {
+                    writeln!(log, "{i}\t{hash}\t{name}").map_err(|e| failed(e.into()))?;
                     job.done.lock().unwrap_or_else(|e| e.into_inner()).insert(i);
                     t.files_done.fetch_add(1, Relaxed);
                     proto::send(s, &Msg::FileDone { index: i }).await?;
@@ -255,7 +259,8 @@ async fn work(e: &Engine, conn: &Connection, s: &mut SendStream, mut r: RecvStre
         }
     }
     let j = job.clone();
-    spawn_blocking(move || folders(&j)).await?.map_err(failed)?;
+    let (ee, ff) = (e.clone(), folder.clone());
+    spawn_blocking(move || folders(&j).map(|_| record(&ee, &j, &ff))).await?.map_err(failed)?;
     drop(log);
     forget(&folder);
     proto::send(s, &Msg::Complete).await?;
@@ -271,7 +276,8 @@ fn prepare(t: Arc<Transfer>, offer: Offer, mut saved: Saved, folder: &Path) -> R
     let partial = dest.join(PARTIAL).join(folder.file_name().context("no name")?);
     fs::create_dir_all(&partial).with_context(|| format!("cannot write to {}", dest.display()))?;
     let names = names::plan(&offer.items);
-    let mut done: HashSet<u32> = fs::read_to_string(folder.join("done")).unwrap_or_default().lines().filter_map(|l| l.parse().ok()).filter(|i| (*i as usize) < offer.items.len()).collect();
+    let mut done: HashSet<u32> =
+        fs::read_to_string(folder.join("done")).unwrap_or_default().lines().filter_map(|l| l.split('\t').next()?.parse().ok()).filter(|i| (*i as usize) < offer.items.len()).collect();
     for (i, n) in offer.items.iter().zip(&names) {
         if (n.len() == 1 && i.kind == Kind::File) || saved.roots.contains_key(&n[0]) {
             continue;
@@ -346,7 +352,8 @@ fn free<T>(name: &str, make: impl Fn(&str) -> std::io::Result<T>) -> Result<Stri
 }
 
 enum Got {
-    Done(u32),
+    /// With its hash, and the name it got
+    Done(u32, String, String),
     /// With the bytes that were counted for it
     Damaged(u32, u64),
     /// The stream ended early: the connection is gone, or going
@@ -435,8 +442,8 @@ async fn take(job: &Arc<Job>, mut r: RecvStream) -> Result<Got, End> {
         t.bytes_done.fetch_add(n as u64, Relaxed);
     }
     let j = job.clone();
-    spawn_blocking(move || place(&j, index, file)).await?.map_err(failed)?;
-    Ok(Got::Done(index))
+    let name = spawn_blocking(move || place(&j, index, file)).await?.map_err(failed)?;
+    Ok(Got::Done(index, hash.finalize().to_hex().to_string(), name))
 }
 
 fn time(ms: i64) -> Option<SystemTime> {
@@ -445,7 +452,7 @@ fn time(ms: i64) -> Option<SystemTime> {
 }
 
 /// The only place where a received file becomes visible
-fn place(job: &Job, index: u32, file: File) -> Result<()> {
+fn place(job: &Job, index: u32, file: File) -> Result<String> {
     let i = index as usize;
     if let Some(m) = job.offer.items[i].modified.and_then(time) {
         let _ = file.set_modified(m);
@@ -457,14 +464,42 @@ fn place(job: &Job, index: u32, file: File) -> Result<()> {
     let to = job.target(i);
     let (dir, name) = (to.parent().context("no folder")?, to.file_name().context("no name")?.to_string_lossy().into_owned());
     fs::create_dir_all(dir)?;
-    let name = if job.saved.conflict == Conflict::Overwrite && !to.is_dir() {
-        name
+    let holds = |x: &str| OpenOptions::new().write(true).create_new(true).open(dir.join(x));
+    let name = if job.saved.conflict == Conflict::Overwrite && to.is_file() {
+        // The old one makes room, but stays
+        let old = (1..100_000).map(|n| names::numbered(&name, n)).find(|x| holds(x).is_ok()).context("no free name")?;
+        fs::rename(&to, dir.join(&old)).with_context(|| format!("cannot keep the old {name}"))?;
+        free(&name, holds)?
     } else {
         // The empty file holds the name, so that nothing that appears in between can be overwritten
-        free(&name, |x| OpenOptions::new().write(true).create_new(true).open(dir.join(x)))?
+        free(&name, holds)?
     };
     fs::rename(job.part(index), dir.join(&name)).with_context(|| format!("cannot create {name}"))?;
-    Ok(())
+    Ok(name)
+}
+
+/// Tells the list of received files what arrived: single files, and folders as a whole
+fn record(e: &Engine, job: &Job, folder: &Path) {
+    let log = fs::read_to_string(folder.join("done")).unwrap_or_default();
+    let got: HashMap<usize, (&str, &str)> = log.lines().filter_map(|l| l.split_once('\t')).filter_map(|(i, r)| Some((i.parse().ok()?, r.split_once('\t')?))).collect();
+    let mut out = vec![];
+    for (i, item) in job.offer.items.iter().enumerate().filter(|x| x.1.kind == Kind::File && job.names[x.0].len() == 1) {
+        if let Some((hash, name)) = got.get(&i) {
+            out.push(Arrived { path: job.saved.dest.join(name), sent: job.names[i][0].clone(), folder: false, files: 1, bytes: item.size, hash: Some(hash.to_string()) });
+        }
+    }
+    let mut roots: Vec<_> = job.saved.roots.iter().collect();
+    roots.sort();
+    for (sent, name) in roots {
+        let inside = || job.offer.items.iter().zip(&job.names).filter(|(i, n)| i.kind == Kind::File && n[0] == *sent);
+        out.push(Arrived { path: job.saved.dest.join(name), sent: sent.clone(), folder: true, files: inside().count(), bytes: inside().map(|x| x.0.size).sum(), hash: None });
+    }
+    let new = e.arrived(&job.t.id, job.t.peer, &job.t.peer_name, &job.saved.dest, !job.saved.chosen, out);
+    if let [one] = new.as_slice()
+        && let Some(p) = one.path.parent()
+    {
+        job.t.set_place(p.into());
+    }
 }
 
 /// Empty folders, and the dates of all of them: last, because every file that arrives changes them

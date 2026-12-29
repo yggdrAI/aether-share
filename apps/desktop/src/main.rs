@@ -37,7 +37,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[tauri::command]
 fn state(app: AppHandle, e: Held<'_, Engine>, a: Held<'_, App>) -> Value {
     json!({
-        "id": e.id(), "config": e.config(), "devices": e.devices(), "peers": e.peers(), "transfers": e.transfers(), "history": e.history(),
+        "id": e.id(), "config": e.config(), "devices": e.devices(), "peers": e.peers(), "transfers": e.transfers(), "history": e.history(), "update": e.update(), "package": package().map(|p| p.0),
         "addresses": e.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>(),
         "pairs": lock(&a.pairs).values().collect::<Vec<_>>(), "texts": *lock(&a.texts), "given": *lock(&a.given),
         "autostart": app.autolaunch().is_enabled().unwrap_or(false), "version": env!("CARGO_PKG_VERSION"), "platform": std::env::consts::OS,
@@ -177,6 +177,119 @@ fn open_folder(app: AppHandle, path: PathBuf) -> Out {
     app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+// ---- received files
+#[tauri::command]
+async fn items(e: Held<'_, Engine>) -> Out<Value> {
+    let e = e.inner().clone();
+    work(move || Ok(json!(e.items()))).await
+}
+/// Moving to another disk takes its time
+async fn work<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Out<T> {
+    say(tokio::task::spawn_blocking(f).await.map_err(Into::into).flatten())
+}
+#[tauri::command]
+fn preview(e: Held<'_, Engine>, rules: Vec<Rule>) -> Out<Vec<Move>> {
+    say(e.preview(&rules))
+}
+#[tauri::command]
+async fn sort(e: Held<'_, Engine>, ids: Vec<String>) -> Out<Value> {
+    let e = e.inner().clone();
+    work(move || Ok(e.sort(&ids))).await.map(|(moved, problems)| json!({ "moved": moved, "problems": problems }))
+}
+#[tauri::command]
+async fn move_item(e: Held<'_, Engine>, item: String, folder: PathBuf) -> Out<PathBuf> {
+    let e = e.inner().clone();
+    work(move || e.move_item(&item, &folder)).await
+}
+#[tauri::command]
+async fn put_back(e: Held<'_, Engine>, item: String) -> Out<PathBuf> {
+    let e = e.inner().clone();
+    work(move || e.put_back(&item)).await
+}
+#[tauri::command]
+async fn remove_item(e: Held<'_, Engine>, item: String, delete: bool) -> Out {
+    let e = e.inner().clone();
+    work(move || e.remove_item(&item, delete)).await
+}
+#[tauri::command]
+fn clear_items(e: Held<'_, Engine>) {
+    e.clear_items();
+}
+/// Never something that could run: a click in this window must not start what somebody else sent
+#[tauri::command]
+fn open_item(app: AppHandle, e: Held<'_, Engine>, item: String) -> Out {
+    let i = say(e.item(&item))?;
+    if !i.opens() {
+        return Err("this kind is not opened from here. Show it in its folder instead".into());
+    }
+    app.opener().open_path(i.path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn reveal_item(app: AppHandle, e: Held<'_, Engine>, item: String) -> Out {
+    app.opener().reveal_item_in_dir(say(e.item(&item))?.path).map_err(|e| e.to_string())
+}
+
+// ---- new versions
+/// How this program was installed, and the end of the name of the package that replaces it
+fn package() -> Option<(&'static str, &'static str)> {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+    if cfg!(not(target_arch = "x86_64")) {
+        return None;
+    }
+    match bundle_type()? {
+        BundleType::Nsis => Some(("setup", "windows-x64-setup.exe")),
+        BundleType::AppImage => Some(("appimage", "linux-x64.AppImage")),
+        BundleType::Deb => Some(("deb", "linux-x64.deb")),
+        BundleType::Rpm => Some(("rpm", "linux-x64.rpm")),
+        _ => None,
+    }
+}
+#[tauri::command]
+async fn check_update(e: Held<'_, Engine>) -> Out {
+    say(e.check_update().await)
+}
+#[tauri::command]
+async fn load_update(e: Held<'_, Engine>) -> Out {
+    say(e.load_update().await).map(|_| ())
+}
+#[tauri::command]
+fn open_page(app: AppHandle) -> Out {
+    app.opener().open_url(update::PAGE, None::<&str>).map_err(|e| e.to_string())
+}
+/// Only called by the button that says so. The old version stays until the new one is in its place
+#[tauri::command]
+async fn install_update(app: AppHandle, e: Held<'_, Engine>) -> Out {
+    if e.transfers().iter().any(|t| !t.state.over()) {
+        return Err("a transfer is running. Install when it has ended".into());
+    }
+    let new = say(e.ready_update().await)?;
+    let done = match package().map(|p| p.0) {
+        Some("setup") => std::process::Command::new(&new).args(["/P", "/R", "/UPDATE"]).spawn().map(|_| app.exit(0)).map_err(Into::into),
+        Some("appimage") => replace(&new).map(|_| app.restart()),
+        // Needs the administrator's password, which only the system may ask for
+        Some(_) => app.opener().open_path(new.to_string_lossy(), None::<&str>).map_err(Into::into),
+        None => Err(anyhow::anyhow!("there is no package for this kind of installation")),
+    };
+    done.map_err(|x| {
+        e.update_failed(format!("Installing did not work, this version stays: {x:#}"));
+        format!("{x:#}")
+    })
+}
+/// Puts the new AppImage where the old one is. The old one stays next to it, in case the new one does not start
+fn replace(new: &std::path::Path) -> anyhow::Result<()> {
+    let own = PathBuf::from(std::env::var_os("APPIMAGE").ok_or_else(|| anyhow::anyhow!("this is not an AppImage"))?);
+    let next = |end: &str| own.with_file_name(format!("{}.{end}", own.file_name().unwrap_or_default().to_string_lossy()));
+    let (part, old) = (next("new"), next("old"));
+    let r = std::fs::copy(new, &part)
+        .and_then(|_| std::fs::set_permissions(&part, std::fs::metadata(&own)?.permissions()))
+        .and_then(|_| std::fs::copy(&own, &old))
+        .and_then(|_| std::fs::rename(&part, &own));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    Ok(r?)
+}
+
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -234,6 +347,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let h = app.handle().clone();
     let dir = std::env::var_os("AETHER_SHARE_DATA").map_or_else(store::default_dir, PathBuf::from);
     let engine = tauri::async_runtime::block_on(Engine::start(&dir, None))?;
+    engine.set_source(update::Source { package: package().map(|p| p.1.into()), ..Default::default() });
     app.manage(engine.clone());
     app.manage(App::default());
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -294,7 +408,20 @@ fn main() {
             clear_history,
             drop_text,
             drop_given,
-            open_folder
+            open_folder,
+            items,
+            preview,
+            sort,
+            move_item,
+            put_back,
+            remove_item,
+            clear_items,
+            open_item,
+            reveal_item,
+            check_update,
+            load_update,
+            install_update,
+            open_page
         ])
         .setup(setup)
         .on_window_event(|w, e| match e {

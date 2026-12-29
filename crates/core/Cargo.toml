@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 blake3 = "1.8"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 data-encoding = "2"
 fs4 = "0.13"
 if-addrs = "0.15"
@@ -17,8 +18,11 @@ mdns-sd = "0.23"
 noq-proto = "1.7" # part of iroh: its choice of congestion control
 postcard = { version = "1", features = ["use-std"] }
 rand = "0.9"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] } # as iroh uses it
+rustls = { version = "0.23", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 socket2 = "0.6"
 tokio.workspace = true
 tokio-util = "0.7"

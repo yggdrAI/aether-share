@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "aether-share-android"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aether-share-core",
  "anyhow",
@@ -67,7 +67,7 @@ dependencies = [
 
 [[package]]
 name = "aether-share-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aether-share-core",
  "anyhow",
@@ -80,10 +80,11 @@ dependencies = [
 
 [[package]]
 name = "aether-share-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "blake3",
+ "chrono",
  "data-encoding",
  "fs4",
  "if-addrs",
@@ -92,8 +93,11 @@ dependencies = [
  "noq-proto",
  "postcard",
  "rand 0.9.5",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "socket2",
  "tempfile",
  "tokio",
@@ -104,7 +108,7 @@ dependencies = [
 
 [[package]]
 name = "aether-share-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aether-share-core",
  "anyhow",

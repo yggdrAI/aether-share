@@ -10,10 +10,13 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Parcelable;
+import android.provider.DocumentsContract;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -137,7 +140,23 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { picking = id; startActivityForResult(i, folder ? FOLDER : FILES); });
                 return null;
             }
-            case "open_folder": startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); return good(null);
+            case "open_folder": folder(new java.io.File(a.getString("path"))); return good(null);
+            case "open_item": case "reveal_item": {
+                JSONObject i = new JSONObject(Native.call("item", raw));
+                if (!i.has("ok")) return i.toString();
+                i = i.getJSONObject("ok");
+                if (cmd.equals("open_item") && !i.getBoolean("folder")) { if (!i.getBoolean("opens")) throw new Exception("this kind is not opened from here. Show it in its folder instead"); view(id, i.getString("path")); return null; }
+                java.io.File f = new java.io.File(i.getString("path"));
+                folder(i.getBoolean("folder") && cmd.equals("open_item") ? f : f.getParentFile());
+                return good(null);
+            }
+            case "open_page": startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/yggdrAI/aether-share/releases/latest"))); return good(null);
+            case "install_update": {
+                JSONObject r = new JSONObject(Native.call("ready_update", raw));
+                if (!r.has("ok")) return r.toString();
+                try { Installer.install(this, new java.io.File(r.getString("ok"))); return good(null); }
+                catch (Exception e) { Native.call("update_failed", "text", "Installing did not work, this version stays: " + e.getMessage()); throw e; }
+            }
             case "copy": getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Aether Share", a.getString("text"))); return good(null);
             case "paste": {
                 ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
@@ -164,6 +183,26 @@ public class MainActivity extends Activity {
     }
 
     // ---- files
+    /** Other apps get a file through the system's media list, for reading only. */
+    private void view(int id, String path) {
+        MediaScannerConnection.scanFile(this, new String[] {path}, null, (p, u) -> {
+            try {
+                if (u == null) throw new Exception("Android does not find this file");
+                String type = getContentResolver().getType(u);
+                startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW).setDataAndType(u, type == null ? "*/*" : type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null));
+                reply(id, good(null));
+            } catch (Exception e) { reply(id, bad(e)); }
+        });
+    }
+    /** The Files app at this place; if it cannot do that, the list of downloads. */
+    private void folder(java.io.File f) {
+        String root = Environment.getExternalStorageDirectory() + "/", p = f.getPath() + "/";
+        try {
+            if (!p.startsWith(root)) throw new IllegalArgumentException();
+            Uri u = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:" + f.getPath().substring(root.length()));
+            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, DocumentsContract.Document.MIME_TYPE_DIR));
+        } catch (RuntimeException e) { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
+    }
     private interface Turn { String into(Uri u) throws Exception; }
     private JSONArray all(List<Uri> l, Turn t) throws Exception {
         JSONArray out = new JSONArray();

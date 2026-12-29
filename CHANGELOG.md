@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.1.0, not released yet
+## 0.2.0, 2026-12-29
+- **Files**: everything you received in one list, with search and filters by kind, sender, time and category. Open it, show it in its folder, move it, put it back, or remove it
+- **Sorting**, if you want it: rules by kind, sender, date, ending or words in the name put new files into folders. Suggestions to start with, and a preview before anything that is there already is moved
+- **Updates in the app**: looks for a new version when you ask, or once a day if you switch that on. Shows what is new, checks the signature, and installs only after your yes
+- A new look on every page, dark and light, for the desktop and the phone. Better for keyboards and screen readers
+- "Replace" no longer destroys the old file: it keeps it with a number. Nothing is ever overwritten
+- Received files that were seen before are marked
+- Fixed: pairing with a code could get lost if the other program ended at the same moment
+
+## 0.1.0, never published
 - Engine: discovery, pairing, verified and resumable transfers, trust, history, optional internet connections
 - Command line app
 - Desktop app

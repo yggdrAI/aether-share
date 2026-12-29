@@ -114,7 +114,7 @@ async fn folders_with_many_files() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn existing_files() {
-    for (c, names, first) in [(Conflict::Rename, vec!["x (1).txt", "x.txt"], true), (Conflict::Overwrite, vec!["x.txt"], false), (Conflict::Skip, vec!["x.txt"], true)] {
+    for (c, names, first) in [(Conflict::Rename, vec!["x (1).txt", "x.txt"], true), (Conflict::Overwrite, vec!["x (1).txt", "x.txt"], false), (Conflict::Skip, vec!["x.txt"], true)] {
         let (a, b) = (dev("a").await, dev("b").await);
         friends(&a, &b);
         b.e.set_config(Config { conflict: c, ..b.e.config() }).await.unwrap();
@@ -126,6 +126,7 @@ async fn existing_files() {
         end(&b.e, &id).await;
         assert_eq!(listing(&b.inbox()), names, "{c:?}");
         assert_eq!(fs::read(b.inbox().join("x.txt")).unwrap() == b"mine", first, "{c:?}");
+        assert!(listing(&b.inbox()).iter().any(|n| fs::read(b.inbox().join(n)).unwrap() == b"mine"), "nothing is ever lost");
     }
 }
 
@@ -434,4 +435,54 @@ async fn open_files_without_a_path() {
         same(&kept, &d.inbox().join("dir/again.bin"));
         assert!(d.inbox().join("dir/empty").is_dir());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn received_files_are_listed_and_sorted() {
+    let (a, b) = (dev("a").await, dev("b").await);
+    friends(&a, &b);
+    let rule = |name: &str, folder: &str, kinds: Vec<What>| Rule { name: name.into(), on: true, folder: folder.into(), kinds, ..Rule::default() };
+    let rules = vec![rule("Pictures", "{type}/{device}", vec![What::Photo]), rule("Trips", "Trips", vec![What::Folder])];
+    let (photo, text) = (a.file("sun.jpg", 5000), a.file("notes.txt", 10));
+    a.file("trip/day/1.txt", 7);
+    a.file("trip/2.txt", 5);
+    let send = async |p: Vec<PathBuf>| {
+        let id = a.e.send_files(b.e.id(), p).await.unwrap();
+        assert_eq!(end(&a.e, &id).await.state, State::Done);
+        end(&b.e, &id).await
+    };
+    // Off: everything stays where it arrived
+    send(vec![photo.clone(), text.clone()]).await;
+    assert_eq!(listing(&b.inbox()), ["notes.txt", "sun.jpg"]);
+    let old = b.e.items();
+    assert_eq!((old.len(), old[0].same_as.is_none(), old[0].item.peer_name.as_str()), (2, true, "a"));
+    assert_eq!(b.e.preview(&rules).unwrap().len(), 1, "says what it would do");
+    assert_eq!(listing(&b.inbox()), ["notes.txt", "sun.jpg"], "and does not do it");
+    // On: the next ones are sorted, the same photo is told apart and recognised
+    b.e.set_config(Config { organize: Organize { on: true, rules }, ..b.e.config() }).await.unwrap();
+    let v = send(vec![a.dir.path().join("trip"), photo.clone()]).await;
+    assert_eq!(v.state, State::Done);
+    same(&photo, &b.inbox().join("Photos/a/sun.jpg"));
+    assert_eq!(fs::read(b.inbox().join("Trips/trip/day/1.txt")).unwrap().len(), 7);
+    let l = b.e.items();
+    let new = l.iter().find(|i| i.item.category.as_deref() == Some("Pictures")).unwrap();
+    assert!(new.same_as.is_some() && !new.missing);
+    let trip = l.iter().find(|i| i.item.what == What::Folder).unwrap();
+    assert_eq!((trip.item.files, trip.item.bytes), (2, 12));
+    // The one from before, by hand; the name is taken there
+    let first = l.iter().find(|i| i.item.name == "sun.jpg" && i.item.category.is_none()).unwrap().item.id.clone();
+    assert_eq!(b.e.sort(std::slice::from_ref(&first)), (1, vec![]));
+    assert_eq!(listing(&b.inbox().join("Photos/a")), ["sun (1).jpg", "sun.jpg"]);
+    b.e.put_back(&first).unwrap();
+    assert!(b.inbox().join("sun.jpg").exists() && b.e.put_back(&first).is_err());
+    b.e.move_item(&first, Path::new("../My stuff")).unwrap();
+    assert!(b.inbox().join("_/My stuff/sun.jpg").exists(), "stays inside: {:?}", listing(&b.inbox()));
+    b.e.remove_item(&first, true).unwrap();
+    assert!(!b.inbox().join("_/My stuff/sun.jpg").exists() && b.e.items().len() == 3);
+    // A folder chosen for one transfer is left alone; a rule that cannot work does not harm the transfer
+    fs::remove_dir_all(b.inbox().join("Photos")).unwrap();
+    fs::write(b.inbox().join("Photos"), "in the way").unwrap();
+    send(vec![a.file("moon.jpg", 9)]).await;
+    let i = b.e.items().into_iter().next().unwrap();
+    assert!(i.item.note.is_some() && i.item.path == b.inbox().join("moon.jpg") && !i.missing, "{i:?}");
 }

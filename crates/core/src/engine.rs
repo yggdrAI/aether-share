@@ -1,11 +1,13 @@
 //! One engine for each device. Apps talk only to this: they call it, and listen to its events.
 use crate::discovery::{BEACON_LOST, Discovery, Found, Me, Via, short_text};
+use crate::library::{Item, Rule};
 use crate::proto::{self, Hello, Msg, Offer};
 use crate::queue::Queue;
 use crate::route::{self, Route};
 use crate::store::{Config, Entry, Internet, Peer, Store, now};
 use crate::ticket::Ticket;
 use crate::transfer::{Limiter, New, State, Transfer, View};
+use crate::update::{Source, Update};
 use crate::{pair, receive, send};
 use anyhow::{Context, Result, bail, ensure};
 use iroh::address_lookup::memory::MemoryLookup;
@@ -35,6 +37,10 @@ pub enum Event {
     /// Somebody wants to send: call `Engine::answer`
     Offer(View),
     Transfer(View),
+    /// The list of received files changed
+    Items,
+    /// Something about a new version changed
+    Update,
     Text {
         peer: EndpointId,
         name: String,
@@ -99,6 +105,11 @@ pub(crate) struct Inner {
     config: Mutex<Config>,
     peers: Mutex<Vec<Peer>>,
     history: Mutex<Vec<Entry>>,
+    pub items: Mutex<Vec<Item>>,
+    pub moving: Mutex<()>,
+    pub update: Mutex<Update>,
+    pub source: Mutex<Source>,
+    pub updating: tokio::sync::Mutex<()>,
     near: Mutex<HashMap<EndpointId, Near>>,
     transfers: Mutex<Vec<Arc<Transfer>>>,
     lanes: Mutex<HashMap<Key, (Connection, Lane)>>,
@@ -151,6 +162,11 @@ impl Engine {
             lookup,
             peers: Mutex::new(store.load("devices.json")?.unwrap_or_default()),
             history: Mutex::new(store.load("history.json").unwrap_or_default().unwrap_or_default()),
+            items: Mutex::new(store.load("received.json").unwrap_or_default().unwrap_or_default()),
+            moving: Default::default(),
+            update: Default::default(),
+            source: Default::default(),
+            updating: Default::default(),
             near: Default::default(),
             transfers: Default::default(),
             lanes: Default::default(),
@@ -174,6 +190,7 @@ impl Engine {
         }
         tokio::spawn(e.clone().welcome());
         tokio::spawn(e.clone().watch());
+        tokio::spawn(e.clone().daily());
         e.discover().await;
         Ok(e)
     }
@@ -329,6 +346,10 @@ impl Engine {
     }
 
     // ---- this device
+    /// Trusts the usual authorities, for the few things that are fetched from the web
+    pub(crate) fn tls(&self) -> rustls::ClientConfig {
+        self.endpoint().tls_config().clone()
+    }
     fn endpoint(&self) -> Endpoint {
         lock(&self.inner.endpoint).clone()
     }
@@ -370,6 +391,7 @@ impl Engine {
     pub async fn set_config(&self, c: Config) -> Result<()> {
         ensure!(!c.name.trim().is_empty(), "a device needs a name");
         ensure!(c.downloads.is_absolute(), "the folder needs a full path");
+        c.organize.rules.iter().try_for_each(Rule::check)?;
         if let Internet::Relay(u) = &c.internet {
             ensure!(u.starts_with("https://") && u.parse::<iroh::RelayUrl>().is_ok(), "the relay's address has to look like https://relay.example.org");
         }

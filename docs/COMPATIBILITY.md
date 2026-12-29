@@ -5,11 +5,11 @@
 ## Systems
 | | Linux | Windows | Android |
 |---|---|---|---|
-| Engine and command line | Tested on Arch (CachyOS), x86-64 | Tested under Wine 11.0 only, not on Windows itself | Tested on Android 16, emulator, x86-64 |
-| App | Tested on Hyprland (Wayland) | Written | Tested on Android 16, emulator; no real phone yet. ARM builds are written |
+| Engine and command line | Tested on Arch (CachyOS), x86-64 | Tested on Windows Server 2025 (GitHub) and under Wine 11.0 | Tested on Android 16, emulator, x86-64 |
+| App | Tested on Hyprland (Wayland) | Tested on GitHub's Windows: installing, opening, receiving. Sending from Windows to a phone was reported to work | Tested on Android 16, emulator; no real phone yet. ARM builds are written |
 | X11, GNOME, KDE Plasma | Written | | |
 | Fedora, Ubuntu | Written | | |
-| Installer | Script and PKGBUILD written | NSIS written | APK tested, also as an update |
+| Installer | Script and PKGBUILD written | Tested | APK tested, also as an update |
 
 macOS, iOS and a browser version do not exist.
 
@@ -44,6 +44,8 @@ Wine 12.0-rc2 cannot be used for testing: it loses most outgoing packets ("Faile
 | Sending goes on by itself after the *sender's* app was closed | No: send the same files again, and it continues with what is missing |
 | Number of streams adapts to the network | No: fixed, a setting |
 | Key in the system's key store | No: a file only your user can read |
+| Sorting, the list of files, moving, putting back, deleting | Tested on Linux, Windows and Android |
+| Opening a file or its folder from the list | Tested on Android; Written on the desktop |
 | Contacts | No |
 
 ## Trying it on a system that is not listed as tested
