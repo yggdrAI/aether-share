@@ -486,3 +486,30 @@ async fn received_files_are_listed_and_sorted() {
     let i = b.e.items().into_iter().next().unwrap();
     assert!(i.item.note.is_some() && i.item.path == b.inbox().join("moon.jpg") && !i.missing, "{i:?}");
 }
+
+/// Deleting an old entry must never delete the newer file that has its name now
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_follows_names_that_are_used_again() {
+    let (a, b) = (dev("a").await, dev("b").await);
+    friends(&a, &b);
+    b.e.set_config(Config { conflict: Conflict::Overwrite, ..b.e.config() }).await.unwrap();
+    let send = async |bytes: usize| {
+        let id = a.e.send_files(b.e.id(), vec![a.file("x.txt", bytes)]).await.unwrap();
+        assert_eq!(end(&a.e, &id).await.state, State::Done);
+        end(&b.e, &id).await;
+    };
+    let len = |n: &str| fs::metadata(b.inbox().join(n)).map(|m| m.len()).ok();
+    send(10).await;
+    send(20).await;
+    // The first one was renamed to make room, and its entry knows
+    let l = b.e.items();
+    assert_eq!((l.len(), l[0].item.name.as_str(), l[1].item.name.as_str()), (2, "x.txt", "x (1).txt"));
+    b.e.remove_item(&l[1].item.id, true).unwrap();
+    assert_eq!((len("x.txt"), len("x (1).txt")), (Some(20), None));
+    // Deleted outside of the app, then the name is used again: the old entry does not claim the new file
+    fs::remove_file(b.inbox().join("x.txt")).unwrap();
+    assert!(b.e.items()[0].missing);
+    send(30).await;
+    let l = b.e.items();
+    assert_eq!((l.len(), l[0].item.bytes, l[0].missing), (1, 30, false));
+}

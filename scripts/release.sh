@@ -25,7 +25,7 @@ notes)
 | **Any other Linux** | \`$n-$v-linux-x64.AppImage\`, then allow it to be executed |
 | Terminal only | \`$n-cli-$v-…\` |
 
-**Upgrading:** install it over the old version. Settings, paired devices and history stay. From 0.2.0 on, the app can also do it: *About, Check now*.
+**Upgrading:** install it over the old version. Settings, paired devices and history stay. From this version on, the app can also do it: *About, Check now*.
 
 Windows may warn because the installer has no paid certificate: *More info*, *Run anyway*. Android asks to allow installing from your browser.
 
@@ -38,12 +38,15 @@ prepare)
     [ "$(gh release view "v$v" --json isDraft -q .isDraft)" = true ] || die "v$v is not a draft"
     pub=$(openssl pkey -in "$KEY" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
     grep -q "\"$pub\"" crates/core/src/update.rs || die "The apps do not know this key, and would refuse the update"
-    rm -rf "$D"; mkdir -p "$D"; gh release download "v$v" -D "$D"
+    rm -rf "$D"; mkdir -p "$D"; # Large files over a bad connection: each one by itself, and again if it breaks off
+    for f in $(gh release view "v$v" --json assets -q '.assets[].name'); do
+        for try in 1 2 3 4 5; do gh release download "v$v" -D "$D" -p "$f" --clobber && break; [ $try -lt 5 ] || die "cannot download $f"; sleep 5; done
+    done
     scripts/android.sh; cp dist/aether-share-android.apk "$D/$n-$v-android.apk"
     for f in "${WANTED[@]}"; do [ -s "$D/$f" ] || die "missing: $f"; done
     (cd "$D"; rm -f SHA256SUMS*; { echo "# aether-share $v"; sha256sum -- *; } > ../sums; mv ../sums SHA256SUMS; sha256sum -c --quiet SHA256SUMS)
     openssl pkeyutl -sign -rawin -inkey "$KEY" -in "$D/SHA256SUMS" -out "$D/SHA256SUMS.sig"
-    gh release upload "v$v" --clobber "$D/$n-$v-android.apk" "$D/SHA256SUMS" "$D/SHA256SUMS.sig"
+    for try in 1 2 3 4 5; do gh release upload "v$v" --clobber "$D/$n-$v-android.apk" "$D/SHA256SUMS" "$D/SHA256SUMS.sig" && break; [ $try -lt 5 ] || die "cannot upload"; sleep 5; done
     echo "Ready in $D. Look at it, try it, then: scripts/release.sh publish $v"
     ;;
 publish)

@@ -45,6 +45,7 @@ struct Saved {
 }
 
 struct Job {
+    e: Engine,
     t: Arc<Transfer>,
     offer: Offer,
     names: Vec<Vec<String>>,
@@ -212,8 +213,8 @@ async fn work(e: &Engine, conn: &Connection, s: &mut SendStream, mut r: RecvStre
         return Ok(());
     }
     t.set_place(saved.dest.clone());
-    let (tt, ff) = (t.clone(), folder.clone());
-    let (job, have) = spawn_blocking(move || prepare(tt, offer, saved, &ff)).await?.map_err(failed)?;
+    let (ee, tt, ff) = (e.clone(), t.clone(), folder.clone());
+    let (job, have) = spawn_blocking(move || prepare(ee, tt, offer, saved, &ff)).await?.map_err(failed)?;
     let job = Arc::new(job);
     let mut log = OpenOptions::new().create(true).append(true).open(folder.join("done")).map_err(|e| failed(e.into()))?;
     let files = t.files;
@@ -269,7 +270,7 @@ async fn work(e: &Engine, conn: &Connection, s: &mut SendStream, mut r: RecvStre
 }
 
 /// Finds out what is there already, and reserves names for new folders
-fn prepare(t: Arc<Transfer>, offer: Offer, mut saved: Saved, folder: &Path) -> Result<(Job, Vec<Have>)> {
+fn prepare(e: Engine, t: Arc<Transfer>, offer: Offer, mut saved: Saved, folder: &Path) -> Result<(Job, Vec<Have>)> {
     let dest = saved.dest.clone();
     fs::create_dir_all(&dest).with_context(|| format!("cannot use {}", dest.display()))?;
     fs::create_dir_all(folder)?;
@@ -292,7 +293,7 @@ fn prepare(t: Arc<Transfer>, offer: Offer, mut saved: Saved, folder: &Path) -> R
         saved.roots.insert(n[0].clone(), name);
     }
     write_json(&folder.join("state.json"), &saved)?;
-    let job = Job { t, offer, names, saved, partial, marks: Mutex::default(), busy: Mutex::default(), done: Mutex::default() };
+    let job = Job { e, t, offer, names, saved, partial, marks: Mutex::default(), busy: Mutex::default(), done: Mutex::default() };
     let mut have = vec![];
     let mut need = 0u64;
     for (i, item) in job.offer.items.iter().enumerate().filter(|x| x.1.kind == Kind::File) {
@@ -469,6 +470,7 @@ fn place(job: &Job, index: u32, file: File) -> Result<String> {
         // The old one makes room, but stays
         let old = (1..100_000).map(|n| names::numbered(&name, n)).find(|x| holds(x).is_ok()).context("no free name")?;
         fs::rename(&to, dir.join(&old)).with_context(|| format!("cannot keep the old {name}"))?;
+        job.e.renamed(&to, &dir.join(&old));
         free(&name, holds)?
     } else {
         // The empty file holds the name, so that nothing that appears in between can be overwritten

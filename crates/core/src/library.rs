@@ -269,6 +269,15 @@ fn remove(p: &Path) -> io::Result<()> {
     if fs::symlink_metadata(p)?.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) }
 }
 
+/// Whether both lead to one file. Windows and Android do not tell A from a
+fn one(a: &Path, b: &Path) -> bool {
+    a == b || cfg!(any(windows, target_os = "android")) && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+/// Something has this place now. An older entry that still claims it would open or delete the wrong file
+fn claim(l: &mut Vec<Item>, path: &Path, id: &str) {
+    l.retain(|i| i.id == id || !one(&i.path, path));
+}
+
 impl Engine {
     fn lib(&self) -> std::sync::MutexGuard<'_, Vec<Item>> {
         self.inner.items.lock().unwrap_or_else(|e| e.into_inner())
@@ -327,8 +336,23 @@ impl Engine {
                 }
             }
         }
-        self.keep(|l| l.extend(new.iter().cloned()));
+        self.keep(|l| {
+            new.iter().for_each(|i| claim(l, &i.path, &i.id));
+            l.extend(new.iter().cloned());
+        });
         new
+    }
+    /// A file made room for a new one, and got another name
+    pub(crate) fn renamed(&self, from: &Path, to: &Path) {
+        if self.lib().iter().any(|i| one(&i.path, from)) {
+            self.keep(|l| {
+                for i in l.iter_mut().filter(|i| one(&i.path, from)) {
+                    let (category, note) = (i.category.take(), i.note.take());
+                    i.settle(to.into(), category);
+                    (i.before, i.note) = (None, note);
+                }
+            });
+        }
     }
     /// Newest first
     pub fn items(&self) -> Vec<Shown> {
@@ -376,6 +400,7 @@ impl Engine {
         let n = done.len();
         self.keep(|l| {
             for (m, p) in done {
+                claim(l, &p, &m.id);
                 if let Some(i) = l.iter_mut().find(|i| i.id == m.id) {
                     i.settle(p, Some(m.rule));
                 }
@@ -390,7 +415,10 @@ impl Engine {
         let dir = if folder.is_absolute() { folder.into() } else { inside(&i.root, &folder.to_string_lossy(), |p| p.to_string()) };
         let p = shift(&i.path, &dir, &i.sent)?;
         let q = p.clone();
-        self.keep(|l| l.iter_mut().filter(|i| i.id == id).for_each(|i| i.settle(q.clone(), None)));
+        self.keep(|l| {
+            claim(l, &q, id);
+            l.iter_mut().filter(|i| i.id == id).for_each(|i| i.settle(q.clone(), None));
+        });
         Ok(p)
     }
     /// Undoes the last move
@@ -404,6 +432,7 @@ impl Engine {
         }
         let q = p.clone();
         self.keep(|l| {
+            claim(l, &q, id);
             for i in l.iter_mut().filter(|i| i.id == id) {
                 i.settle(q.clone(), None);
                 i.before = None;

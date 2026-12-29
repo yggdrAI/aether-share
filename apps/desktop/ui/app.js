@@ -63,6 +63,7 @@ function device(d, extra) {
 }
 
 // ---- received files
+let past = { text: "", way: "", shown: 100 };
 let items = [], shown = 100, find = { text: "", what: "", from: "", days: "0", rule: "" };
 async function loadItems() { try { items = await invoke("items"); } catch (e) { toast(String(e)); } if (page === "files" || page === "sorting") draw(true); }
 function matches(i) {
@@ -213,10 +214,21 @@ const PAGES = {
       r.length && items.length ? h("div.card.row", { style: "margin-top:16px;padding:17px" }, h("div.fill", null, h("b", null, "Files that are here already"), h("p.soft.small", null, "Shows first what would move, and where to")), h("button", { onclick: sortBox }, "Review and sort…")) : null,
       h("p.soft.small", { style: "margin-top:18px" }, "Sorting only moves a file after it has arrived and was verified. Its content is never changed. If a name is taken, the file gets a number. A folder that you pick for one transfer is always respected.")];
   }, "files"],
-  history: ["History", "clock", () => [
-    head("History", "The last 1000 transfers", S.history.length ? h("button", { onclick: () => confirmBox("Clear the history?", "Files, and the list of received files, stay as they are.", "Clear", () => call("clear_history", {}, "History cleared")) }, "Clear…") : null),
-    S.history.length ? h("div.card.list", { style: "margin-top:18px" }, [...S.history].reverse().slice(0, 200).map(x => h("div.row", null, tile(x.incoming ? "down" : "up", x.state === "done" ? "done" : x.state === "failed" ? "failed" : "other"), h("div.fill", null, h("b.cut", null, x.title), h("span.meta", null, h("span", null, `${x.incoming ? "From" : "To"} ${x.peer_name}`), h("span", null, when(x.ended)), h("span.num", null, size(x.bytes))), x.error ? h("p.small.bad", null, x.error) : null), h("span.tag" + (x.state === "done" ? ".good" : ".warn"), null, STATE[x.state]), x.incoming && x.state === "done" && x.place ? act("folder", "Open its folder", () => call("open_folder", { path: x.place })) : null))) : none("clock", "No transfers yet", "Every transfer is noted here, with how it ended."),
-  ], "moves"],
+  history: ["History", "clock", () => {
+    const all = [...S.history].reverse(), list = h("div"), ways = [["", "All"], ["in", "Received"], ["out", "Sent"], ["bad", "Not completed"]];
+    const fits = x => past.text.toLowerCase().split(/\s+/).every(w => `${x.title}\n${x.peer_name}`.toLowerCase().includes(w)) && (!past.way || (past.way === "bad" ? x.state !== "done" : x.incoming === (past.way === "in")));
+    const entry = x => h("div.row", null, tile(x.incoming ? "down" : "up", x.state === "done" ? "done" : x.state === "failed" ? "failed" : "other"), h("div.fill", null, h("b.cut", null, x.title), h("span.meta", null, h("span", null, `${x.incoming ? "From" : "To"} ${x.peer_name}`), h("span", null, when(x.ended)), h("span.num", null, size(x.bytes))), x.error ? h("p.small.bad", null, x.error) : null), h("span.tag" + (x.state === "done" ? ".good" : ".warn"), null, STATE[x.state]), x.incoming && x.state === "done" && x.place ? act("folder", `Open the folder of ${x.title}`, () => call("open_folder", { path: x.place })) : null);
+    const fill = () => {
+      const l = all.filter(fits);
+      list.replaceChildren(...(l.length ? [h("p.soft.small", { role: "status", style: "margin:0 0 9px 2px" }, l.length < all.length ? `${l.length} of ${all.length}` : many(l.length, "transfer")), h("div.card.list", null, l.slice(0, past.shown).map(entry)), l.length > past.shown ? h("div.none", null, h("button", { onclick: () => { past.shown += 100; fill(); } }, "Show more")) : ""]
+        : [none("search", "Nothing fits", "Try fewer words, or another filter.", h("button", { onclick: () => { past = { text: "", way: "", shown: 100 }; draw(true); } }, "Show everything"))]));
+    };
+    if (all.length) fill();
+    return [head("History", "The last 1000 transfers, and how they ended", all.length ? h("button", { onclick: () => confirmBox("Clear the history?", "Files, and the list of received files, stay as they are.", "Clear", () => call("clear_history", {}, "History cleared")) }, "Clear…") : null),
+      all.length ? [h("div.find", null, h("input", { type: "search", id: "find", placeholder: "File or device", "aria-label": "Search the history", value: past.text, oninput: e => { past.text = e.target.value; past.shown = 100; fill(); } })),
+        h("div.chips", { role: "group", "aria-label": "Which transfers" }, ways.map(([k, n]) => chip(n, past.way === k, () => { past.way = k; past.shown = 100; draw(true); }))), list]
+        : none("clock", "No transfers yet", "Every transfer is noted here, with how it ended.")];
+  }, "moves"],
   devices: ["Devices", "shield", () => {
     const near = S.devices.filter(d => !d.trusted), own = S.peers.filter(p => p.trusted), out = S.peers.filter(p => p.blocked), at = h("input", { placeholder: "192.168.1.20", "aria-label": "IP address", onkeydown: e => e.key === "Enter" && ask() });
     const ask = async () => { const d = await call("ask_address", { address: at.value }); if (d) toast(`Found ${d.name}`); };
