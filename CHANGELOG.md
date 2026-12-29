@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0, 2026-12-30
+- **A calmer look**: matte surfaces and one colour instead of shine, glow and rainbow borders, dark and light
+- **Updates on the phone** are at the top of the settings, with *Check now*
+- Android: allowing the first update no longer cancels it. Allow Aether Share, come back, and it goes on
+- The bar for sending no longer covers devices while nothing is chosen
+
 ## 0.3.0, 2026-12-29
 - **Updates by themselves**: the app looks once a day, downloads a new version in the background and says when it is ready. One press installs it. On a phone it does not use mobile data for that. *About, Update automatically* switches it off
 - A new version is shown on top of every page, and as a notification

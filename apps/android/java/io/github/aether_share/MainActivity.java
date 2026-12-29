@@ -17,6 +17,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Parcelable;
 import android.provider.DocumentsContract;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -42,11 +43,11 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     // Never leaves the phone: every request to it is answered from the app's own files
     private static final String HOME = "https://app.aethershare.invalid/";
-    private static final int FILES = 1, FOLDER = 2, CAMERA = 3;
+    private static final int FILES = 1, FOLDER = 2, CAMERA = 3, INSTALLING = 4;
 
     private final ExecutorService work = Executors.newCachedThreadPool();
     private WebView web;
-    private int picking = -1;
+    private int picking = -1, installing = -1;
     private PermissionRequest camera;
     volatile boolean visible;
 
@@ -152,10 +153,14 @@ public class MainActivity extends Activity {
             }
             case "open_page": startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/yggdrAI/aether-share/releases/latest"))); return good(null);
             case "install_update": {
-                JSONObject r = new JSONObject(Native.call("ready_update", raw));
-                if (!r.has("ok")) return r.toString();
-                try { Installer.install(this, new java.io.File(r.getString("ok"))); return good(null); }
-                catch (Exception e) { Native.call("update_failed", "text", "Installing did not work, this version stays: " + e.getMessage()); throw e; }
+                if (getPackageManager().canRequestPackageInstalls()) return install();
+                // The first time. Asking for this in the middle of an installation would end it
+                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                runOnUiThread(() -> {
+                    installing = id;
+                    try { startActivityForResult(i, INSTALLING); } catch (RuntimeException e) { installing = -1; reply(id, bad(e)); }
+                });
+                return null;
             }
             case "copy": getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Aether Share", a.getString("text"))); return good(null);
             case "paste": {
@@ -180,6 +185,13 @@ public class MainActivity extends Activity {
             }
             default: return Native.call(cmd, raw);
         }
+    }
+
+    private String install() throws Exception {
+        JSONObject r = new JSONObject(Native.call("ready_update", "{}"));
+        if (!r.has("ok")) return r.toString();
+        try { Installer.install(this, new java.io.File(r.getString("ok"))); return good(null); }
+        catch (Exception e) { Native.call("update_failed", "text", "Installing did not work, this version stays: " + e.getMessage()); throw e; }
     }
 
     // ---- files
@@ -217,6 +229,16 @@ public class MainActivity extends Activity {
         return l;
     }
     @Override protected void onActivityResult(int what, int result, Intent i) {
+        if (what == INSTALLING) {
+            int id = installing;
+            installing = -1;
+            if (id >= 0) work.execute(() -> {
+                String a;
+                try { a = getPackageManager().canRequestPackageInstalls() ? install() : bad(new Exception("Android does not allow it yet. Press Install again, and allow Aether Share")); } catch (Exception e) { a = bad(e); }
+                reply(id, a);
+            });
+            return;
+        }
         int id = picking;
         picking = -1;
         if (id < 0) return;

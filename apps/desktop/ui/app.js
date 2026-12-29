@@ -150,13 +150,13 @@ async function sortBox() {
 
 // ---- new versions
 let later = "";
-const news = () => S.update.release, installs = { setup: "Installs and starts again by itself. Your settings and paired devices stay.", appimage: "Replaces this AppImage and starts again. The old one stays next to it with “.old” at the end.", apk: "Android asks you once more. The first time, it also asks you to allow installing from this app.", deb: "Opens the package in your system's installer, which asks for your password.", rpm: "Opens the package in your system's installer, which asks for your password." };
+const news = () => S.update.release, installs = { setup: "Installs and starts again by itself. Your settings and paired devices stay.", appimage: "Replaces this AppImage and starts again. The old one stays next to it with “.old” at the end.", apk: "Android asks you once more. The first time, it opens a setting first: allow Aether Share there, then come back.", deb: "Opens the package in your system's installer, which asks for your password.", rpm: "Opens the package in your system's installer, which asks for your password." };
 const install = () => { const v = news().version; confirmBox(`Install ${v}?`, installs[S.package], "Install", async () => { if (await call("install_update") !== undefined && ["deb", "rpm"].includes(S.package)) toast("If no installer opened, use the download page"); }, "Not now"); };
 /** On top of every page, once a new version waits, until "Later" */
 function updateBar() {
-  const r = news(), ready = S.update.now.step === "ready"; if (!r || page === "about" || later === r.version || !ready && r.size) return null;
+  const r = news(), ready = S.update.now.step === "ready"; if (!r || page === "about" || phone && page === "settings" || later === r.version || !ready && r.size) return null;
   return h("div.card.new", { role: "status" }, tile("up"), h("div.fill", null, h("b", null, ready ? `Version ${r.version} is ready to install` : `Version ${r.version} is available`), h("p.soft.small", null, ready ? "Downloaded and verified. Settings and paired devices stay." : `You have ${S.version}.`)),
-    h("div.acts", null, h("button.bare", { onclick: () => { later = r.version; draw(true); } }, "Later"), h("button", { onclick: to("about") }, "What is new"), ready ? h("button.main", { onclick: install }, "Update…") : null));
+    h("div.acts", null, h("button.bare", { onclick: () => { later = r.version; draw(true); } }, "Later"), h("button", { onclick: to(phone ? "settings" : "about") }, "What is new"), ready ? h("button.main", { onclick: install }, "Update…") : null));
 }
 /** The part of the notes that is about this version, as text: lists and bold words, nothing else */
 function notes(t) {
@@ -166,7 +166,7 @@ function notes(t) {
 }
 function updateCard() {
   const u = S.update, r = u.release, s = u.now.step, all = r?.size, site = h("button", { onclick: () => call("open_page") }, "Open the download page");
-  return h("div.card", { style: "margin-top:18px" }, h("div.row", { style: "padding:0;border:0" }, tile(r ? "up" : "check", r ? "" : "done"), h("div.fill", { role: "status" }, h("b", null, r ? `Version ${r.version} is available` : s === "checking" ? "Looking for a new version" : u.checked ? "This is the newest version" : "Version " + S.version), h("p.soft.small", null, r ? `You have ${S.version}.${r.published ? " Released " + new Date(r.published).toLocaleDateString([], { dateStyle: "medium" }) + "." : ""}${all && s !== "ready" ? " " + size(all) + " to download." : ""}` : u.checked ? `${S.version}, checked ${when(u.checked)}` : "Not checked yet")),
+  return h("div.card", { style: phone ? "" : "margin-top:18px" }, h("div.row", { style: "padding:0;border:0" }, tile(r ? "up" : "check", r ? "" : "done"), h("div.fill", { role: "status" }, h("b", null, r ? `Version ${r.version} is available` : s === "checking" ? "Looking for a new version" : u.checked ? "This is the newest version" : "Version " + S.version), h("p.soft.small", null, r ? `You have ${S.version}.${r.published ? " Released " + new Date(r.published).toLocaleDateString([], { dateStyle: "medium" }) + "." : ""}${all && s !== "ready" ? " " + size(all) + " to download." : ""}` : u.checked ? `${S.version}, checked ${when(u.checked)}` : "Not checked yet")),
       h("button", { disabled: s === "checking" || s === "loading", onclick: () => call("check_update") }, s === "checking" ? "Checking…" : "Check now")),
     s === "failed" ? h("div.hint", { role: "alert" }, h("div.fill", null, h("b.bad", null, "That did not work"), h("p.soft", null, u.now.why + ". Nothing was changed. Try again, or get it from the download page."))) : null,
     r ? [h("h2", null, "What is new"), h("div.notes", { tabIndex: 0, role: "region", "aria-label": "Release notes" }, notes(r.notes))] : null,
@@ -260,7 +260,7 @@ const PAGES = {
     const c = S.config, line = (t, note, ...x) => h("div.row", null, h("div.fill", null, h("b", null, t), note ? h("p.soft.small.text", null, note) : null), ...x);
     const field = (label, v, f, w = 170, type = "text") => h("input", { "aria-label": label, value: v, type, min: 0, style: `width:${w}px`, onchange: e => f(e.target.value) });
     const net = typeof c.internet === "object" ? "relay" : c.internet, root = "/storage/emulated/0/Download/";
-    return [head("Settings", null, h("button", { onclick: to("about") }, news() ? "New version…" : "About and updates")),
+    return [head("Settings", null, h("button", { onclick: to("about") }, "About")), phone ? [h("h2", null, "Updates"), updateCard()] : null,
       h("h2", null, "This device"), h("div.card.list", null, line("Name", "What others see", field("Name", c.name, v => config({ name: v }))),
         line("Found by others", "Announces this device in the local network and looks for others", tick("Found by others", c.discovery, on => config({ discovery: on }))),
         (([t, n]) => line(t, n, tick(t, S.autostart, on => call("set_autostart", { on }))))(phone ? ["Always reachable", "Also when closed, and after the phone was switched on. Uses some battery"] : ["Start at login", "In the background, with a tray icon"]),
@@ -276,7 +276,7 @@ const PAGES = {
         line("Transfers at the same time", null, field("Transfers at the same time", c.parallel, v => config({ parallel: Math.max(1, +v | 0) }), 90, "number")),
         line("Port", "UDP. Also let 45711 and 5353 through the firewall", field("Port", c.port, v => config({ port: Math.min(65535, Math.max(0, +v | 0)) }), 90, "number")))];
   }],
-  about: ["About", "info", () => [head("Aether Share", "Files from device to device, without a cloud"), updateCard(),
+  about: ["About", "info", () => [head("Aether Share", "Files from device to device, without a cloud"), phone ? null : updateCard(),
     h("h2", null, "This installation"), h("div.card", null, h("dl.facts", { style: "margin:0" }, ...[["Version", S.version], ["System", system(S.platform)], ["This device's id", S.id], ["Addresses", S.addresses.join(", ") || "No network"], ["Internet connections", S.config.internet === "off" ? "Off" : "On"], ["Licence", "MIT or Apache-2.0"]].flatMap(([a, b]) => [h("dt", null, a), h("dd", null, b)]))),
     h("p.soft.small", { style: "margin-top:16px" }, "Data between devices is always encrypted. Files appear only after every byte was verified, and nothing is opened by itself.")], "settings"],
 };
